@@ -114,6 +114,30 @@ def restore(config, source):
             shutil.copyfile(path, Path(config["source_files_dir"]) / path.name)
 
 
+def prepare_data_directory():
+    # Windows initdb runs with a restricted token; grant the installer's SID
+    # directly so its children can access new files without the Admins group.
+    sid = subprocess.check_output([PS, "-NoProfile", "-NonInteractive", "-Command",
+                                   "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value"],
+                                  text=True).strip()
+    if not re.fullmatch(r"S-1-(?:[0-9]+-)*[0-9]+", sid):
+        raise ValueError("无法识别安装账号")
+    DATA.mkdir(exist_ok=True)
+    run("icacls.exe", DATA, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F",
+        "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-19:(OI)(CI)M", f"*{sid}:(OI)(CI)M",
+        stdout=subprocess.DEVNULL)
+
+
+def initialize_cluster(cluster, password):
+    with tempfile.NamedTemporaryFile(dir=DATA, delete=False) as stream:
+        stream.write(password.encode())
+    try:
+        run(PG / "initdb.exe", "-D", cluster, "-U", "store_admin", "--auth=scram-sha-256",
+            "--locale=C", "--encoding=UTF8", "--pwfile", stream.name)
+    finally:
+        Path(stream.name).unlink(missing_ok=True)
+
+
 def setup_cluster():
     cluster = DATA / "postgres"
     credentials = DATA / "cluster.json"
@@ -121,13 +145,7 @@ def setup_cluster():
         credentials.write_text(json.dumps({"admin": secrets.token_hex(32), "app": secrets.token_hex(32)}))
     passwords = json.loads(credentials.read_text())
     if not (cluster / "PG_VERSION").exists():
-        with tempfile.NamedTemporaryFile(dir=DATA, delete=False) as stream:
-            stream.write(passwords["admin"].encode())
-        try:
-            run(PG / "initdb.exe", "-D", cluster, "-U", "store_admin", "--auth=scram-sha-256",
-                "--locale=C", "--encoding=UTF8", "--pwfile", stream.name)
-        finally:
-            Path(stream.name).unlink(missing_ok=True)
+        initialize_cluster(cluster, passwords["admin"])
     # Passed to postgres on every service start, including resuming a previous installation.
     if not exists(DB_SERVICE):
         run(PG / "pg_ctl.exe", "register", "-N", DB_SERVICE, "-D", cluster,
@@ -223,9 +241,7 @@ def install():
     result = subprocess.run([RELEASE / "vcredist_x64.exe", "/install", "/quiet", "/norestart"])
     if result.returncode not in (0, 1638):
         raise RuntimeError(f"运行库安装结果 {result.returncode}，如提示重启，请重启后再次安装。")
-    DATA.mkdir(exist_ok=True)
-    run("icacls.exe", DATA, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F",
-        "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-19:(OI)(CI)M", stdout=subprocess.DEVNULL)
+    prepare_data_directory()
     config = setup_cluster()
     had_web = exists(WEB)
     stop_web()

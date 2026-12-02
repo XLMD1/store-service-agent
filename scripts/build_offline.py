@@ -101,13 +101,15 @@ def build(manual, notes):
         version_source.write_text(f'[assembly: System.Reflection.AssemblyFileVersion("{VERSION}.0")]')
         compile_cs("Setup", str(version_source), "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll",
                    f"/win32manifest:{SOURCE / 'admin.manifest'}", f"/resource:{payload},runtime.zip")
-        dest = OUT / "StoreAssistant-Win10-x64-Setup.exe"
+        release_dir = OUT / "门店安装" / f"v{VERSION}"
+        release_dir.mkdir(parents=True, exist_ok=True)
+        dest = release_dir / f"门店助手-v{VERSION}-Win10-x64.exe"
         (temp / "Setup.exe").replace(dest)
         with dest.open("rb") as exe:
             manifest = dict(version=VERSION, notes=notes, date=date.today().isoformat(),
                             url=f"{RELEASES}/download/v{VERSION}/{INSTALLER}",
                             sha256=hashlib.file_digest(exe, "sha256").hexdigest())
-        (OUT / "update.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        (release_dir / "update.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         print(dest, dest.stat().st_size, "bytes;", len(files), "payload entries")
 
 

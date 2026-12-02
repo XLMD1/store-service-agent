@@ -50,3 +50,4 @@ deploy\windows-trial.cmd
 ### 发布门店更新
 
 在 app/updates.py 设置递增的三段版本号，用 scripts/build_offline.py 的 --manual 与 --notes 参数生成 EXE 和 update.json。将两者作为同一 GitHub Release 的附件，标签为 v 加版本号，并设为最新正式发布。发布入口及两个附件必须允许门店电脑匿名通过 HTTPS 访问。测试版或仅上传 EXE 不会构成可检查的正式更新。老板自行下载并选择停写时间运行安装程序。
+本机构建输出位于 `.local/packages/门店安装/v<版本>/`，安装文件名含版本号。门店保留最新试装版，旧版移入「历史版本」，GB1S 构建输入位于「打包素材/GB1S.zip」。发布到 GitHub 时将 EXE 附件命名为 `StoreAssistant-Win10-x64-Setup.exe`，与同目录 update.json 内的下载地址一致。
