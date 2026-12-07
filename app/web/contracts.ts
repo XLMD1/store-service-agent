@@ -105,6 +105,7 @@ export interface MockAPI {
 export type AgentState = 'processing' | 'missing' | 'awaiting_confirmation' | 'awaiting_verification' | 'completed' | 'failed' | 'cancelled';
 export type AgentAction = BusinessKind | 'query_inventory' | 'query_reservations' | 'query_statistics' | 'query_ledger';
 export interface AgentTaskItem {
+  recognized?: {warehouse?: string; model?: string; quantity?: number; on_hand?: number; new_quantity?: number};
   id: UUID; action: AgentAction; state: AgentState; question: string;
   candidates: Partial<Record<'warehouse' | 'model' | 'customer' | 'reference', {id: UUID; label: string}[]>>;
   draft: Draft | null; result: Receipt | Overview | Statistics | {reservations: ReservationListItem[]} | {ledger: LedgerRow[]} | null;

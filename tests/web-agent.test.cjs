@@ -311,3 +311,15 @@ test('workbench chips preserve input and busy submissions share one pending requ
     assert.equal(form.querySelector('#agent-start').disabled,false);
   }finally{h.dom.window.close();}
 });
+
+test('原话与识别清单同屏，遗漏的事项不计作完成',async()=>{
+  const task=taskSeed();
+  task.text='一号库入样例A两台，再出样例A1一台';
+  task.items[0].recognized={warehouse:'一号库',model:'样例A',quantity:2};
+  const h=await harness('task?id=task-1',call=>call.path==='/api/agent/tasks/task-1'?new Response(JSON.stringify(task)):undefined);
+  const list=h.d.querySelector('[aria-label="识别事项"]');
+  assert.match(h.d.querySelector('.service-source').textContent,/再出样例A1一台/);
+  assert.match(list.textContent,/已识别 1 项/);
+  assert.match(list.querySelector('li').textContent,/入库登记 · 一号库 · 样例A · 2 台（待人工确认）/);
+  h.dom.window.close();
+});

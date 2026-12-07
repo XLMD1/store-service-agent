@@ -215,3 +215,12 @@ body {
     background: url("assets/storefront.png") right center / 64px 64px no-repeat;
   }
 }
+
+/* Keep the native navigation scrollbar on the sidebar's dark surface. */
+@media (forced-colors:none){
+  .desktop-sidebar.sidebar-organized>nav{
+    color-scheme:dark;
+    scrollbar-color:#758ba6 transparent;
+    padding-inline-end:4px;
+  }
+}
