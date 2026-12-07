@@ -820,3 +820,15 @@ HTTP引用（路径按消费页面调整）：
 - [核心前端核对记录](qa/frontend-c/README.md) / [概念图与实现并排](qa/frontend-c/comparison.html) / 电脑工作台（过程截图已精简） / 电脑对照布局（过程截图已精简）。
 - [原工作台与组件样板核对记录](qa/ui-sample-c/README.md)，仅适用于对应历史版本。
 共用工作台（home 等正式页面）：账户与显示内显示已安装版本，老板可检查更新，有新版时菜单标题提示。已检查脚本语法，桌面和手机视觉待验。
+
+### task · 库存任务识别事项核对
+
+原话和补充下方展示已识别事项、数量及各项状态，漏项可单独新建任务。本机界面测试通过，待门店试用。[虚构漏项样例截图](qa/agent-conversation/recognized-items.png)
+
+### work-fees · 负责人账号管理入口
+
+管理师傅账号位于工费查询标题右侧，安排工作独立成区。Edge 已核对入口跳转和无横向溢出。[手机](qa/m2-05/fee-query-heading-390.jpg) · [电脑](qa/m2-05/fee-query-heading-1440.jpg)
+
+### reservations 等桌面页面 · 业务导航滚动条
+
+蓝灰滑块搭配透明轨道，与菜单留出间距。Edge 已核对配色和滚动到底。[电脑截图](qa/ui-refresh/sidebar-scroll-1440.jpg)

@@ -76,3 +76,6 @@
   .archive-detail-content{padding:12px}
   .archive-detail-content .service-facts>div{grid-template-columns:68px minmax(0,1fr);gap:8px}
 }
+.fee-query-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px}
+.fee-query-heading h2{margin:0}
+.fee-query-heading .button{min-height:44px}

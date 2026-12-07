@@ -278,6 +278,12 @@ async function agentTaskPage(params){
     <div class="section-head"><h2>任务对话</h2><span class="badge" role="status">${esc(agentStates[task.state]||'待核验')}</span></div>
     <div class="agent-message"><strong>你</strong><pre class="service-source">${esc(task.text)}</pre></div>
     ${(task.followups||[]).map(reply=>`<div class="agent-message"><strong>你的补充</strong><pre class="service-source">${esc(reply)}</pre></div>`).join('')}
+    ${task.items.length?`<section aria-label="识别事项"><h3>已识别 ${task.items.length} 项</h3><ol>${task.items.map(item=>{
+      const fields=item.recognized||{};
+      const amount=fields.quantity??fields.on_hand??fields.new_quantity;
+      const detail=[agentActions[item.action],fields.warehouse,fields.model,amount==null?'':amount+' 台'].filter(Boolean);
+      return `<li>${esc(detail.join(' · '))}（${esc(agentStates[item.state]||'待核验')}）</li>`;
+    }).join('')}</ol><p class="muted">请与原话逐项核对。若有遗漏，可在工作台另建库存任务，只填写漏掉的事项。</p></section>`:''}
     ${questions.length?`<div class="agent-message agent-message-assistant" role="status"><strong>库存助手</strong>
       ${questions.map(question=>`<p>${question.title?`<strong>${esc(question.title)}　</strong>`:''}${esc(question.text)}</p>`).join('')}
     </div>`:''}

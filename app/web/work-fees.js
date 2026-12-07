@@ -172,6 +172,7 @@ async function workFeesPage(){
   if(route!==location.hash)return;
   const entries=workers.map(item=>[item.id,item.name]);
   shell('工费台账',manager?'核对每位师傅的申报和结算记录':'查看本人工作和工费',`<section class="panel">
+    ${manager&&hasPermission('account.manage')?'<div class="fee-query-heading"><h2>工费查询</h2><a class="button" href="#technicians">管理师傅账号</a></div>':''}
     <form class="fields" id="fee-query">
       ${manager?feeSelect('师傅','worker_id',entries,'全部师傅'):''}
       <div class="grid two">${field('工作日期从','from_on','','','date')}${field('到','to_on','','','date')}</div>
@@ -181,7 +182,6 @@ async function workFeesPage(){
     <div id="fee-results" class="section-note" aria-live="polite"></div>
   </section>
   ${manager?`<section class="panel">
-    ${hasPermission('account.manage')?'<div class="actions"><a class="button" href="#technicians">管理师傅账号</a></div>':''}
     <details><summary>安排工作</summary>
     ${workers.length?`<form id="fee-job-form" class="fields">
       ${workFields(true)}

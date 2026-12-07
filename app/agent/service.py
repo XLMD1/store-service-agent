@@ -55,6 +55,8 @@ def snapshot(db, user, task):
             view.update(state='failed', question='当前账号已无此项权限，请交有权人员处理。', candidates={}, result=None)
             result.append(view)
             continue
+        view['recognized'] = {key: item.plan[key] for key in ('warehouse', 'model', 'quantity', 'on_hand', 'new_quantity')
+                              if item.plan.get(key) is not None}
         if item.draft_id:
             draft = db.get(Draft, item.draft_id)
             if draft.state in ('deleted', 'cancelled'):
