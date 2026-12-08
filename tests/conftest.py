@@ -47,3 +47,20 @@ def application(settings, migrated):
     yield app
     app.state.engine.dispose()
     engine.dispose()
+
+
+@pytest.fixture
+def offline_manage(tmp_path, monkeypatch):
+    import importlib.util
+    if os.name != 'nt':
+        pytest.skip('The offline installer uses Windows services and winreg')
+    spec = importlib.util.spec_from_file_location('offline_manage',
+        Path(__file__).resolve().parents[1] / 'deploy/offline/manage.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, 'ROOT', tmp_path)
+    monkeypatch.setattr(module, 'RELEASE', tmp_path / 'releases/new')
+    monkeypatch.setattr(module, 'DATA', tmp_path / 'data')
+    monkeypatch.setattr(module, 'CONFIG', module.DATA / 'store.json')
+    module.DATA.mkdir()
+    return module
