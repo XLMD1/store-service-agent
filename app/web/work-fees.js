@@ -250,7 +250,12 @@ async function workFeesPage(){
       };
     },result=>{location.hash=feeDetailLink(result.id);});
   }
-  await load({});
+  const filter=new URLSearchParams(route.split('?')[1]).get('state');
+  if(Object.hasOwn(feeStatuses,filter)){
+    query.elements.state.value=filter;
+    query.elements.state.dispatchEvent(new Event('change'));
+  }
+  await load(query.elements.state.value?{state:query.elements.state.value}:{});
 }
 
 function feeDecisionFields(row){

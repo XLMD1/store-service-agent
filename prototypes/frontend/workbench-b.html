@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>门店助手 · B 版工作台预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#172b45;background:#f3f6fa;font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;--blue:#285fd2;--teal:#078879;--muted:#62738b;--line:#e2e8f1}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:7px;padding:8px 12px}
+button:hover{background:#edf3fe;color:var(--blue)}button:focus-visible{outline:3px solid #e99427;outline-offset:1px}svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linejoin:round;stroke-linecap:round;flex:none}
+aside{background:#14263f;color:#d6e2f3;width:208px;position:fixed;inset:0 auto 0 0;display:flex;flex-direction:column;padding:0 14px;z-index:4}
+.brand{display:flex;align-items:center;gap:11px;font-weight:700;color:white;font-size:20px;height:76px;flex:none;padding:0 10px;letter-spacing:1px}
+.brand svg{width:34px;height:34px}
+nav{overflow:auto;scrollbar-width:thin;scrollbar-color:#475d78 transparent;flex:1}
+aside button{width:100%;justify-content:flex-start;height:41px;gap:13px;margin:2px 0}
+aside button:hover{background:#223b5d;color:white}aside .active,aside .active:hover{background:#3166d6;color:white;font-weight:600}
+nav small{display:block;margin:20px 12px 7px;color:#91a6c3;letter-spacing:1.5px}nav em{font:600 12px "Segoe UI";margin-left:auto;color:#e6efff;background:#344963;border-radius:6px;padding:2px 7px}
+footer{border-top:1px solid #344660;padding:15px 10px;display:flex;justify-content:space-between;align-items:center;color:#acc1dc;font-size:12px}
+footer b:before{content:"";display:inline-block;margin-right:7px;border-radius:100%;width:7px;height:7px;background:#4adaba}
+main{margin-left:208px}header,.row,.pair{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:62px;padding:0 30px;background:white;border-bottom:1px solid var(--line)}.pair{justify-content:flex-start}
+small,.sub{font-size:13px;color:var(--muted);font-weight:400}.tag{background:#fff5de;color:#936009;border:1px solid #f1dbac;padding:2px 7px;border-radius:5px;font-size:12px}
+.avatar{width:31px;height:31px;display:grid;place-items:center;border-radius:50%;background:#e7efff;color:#194da9;font-weight:700}
+.wrap{max-width:1570px;margin:auto;padding:23px 30px 32px}
+h1,h2,p{margin:0}h1{font-size:25px;letter-spacing:.3px}h2{font-size:17px}.intro{margin-bottom:20px}.intro small{padding-left:4px}
+.primary{color:white;background:var(--blue);font-weight:600;padding:10px 18px}.primary:hover{color:white;background:#1949ae}
+.cards,.grid,.quick{display:grid;gap:16px}.cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+section,.card{background:white;border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 4px #162e5204;min-width:0}
+.card{display:block;text-align:left;padding:17px 20px;position:relative;overflow:hidden}
+.card:hover{background:white;color:inherit;border-color:#a6c0ec}.card .pair{gap:8px;color:#4f6077;font-weight:600}
+.card .ic{color:var(--accent)}.card strong{font:650 32px/1.6 "Segoe UI",sans-serif;letter-spacing:-.8px}.card small{margin-left:5px}
+.spark{position:absolute;width:35%;height:45px;right:15px;bottom:20px}.cards p{font-size:12px;color:var(--muted)}.cards b{margin-left:8px}
+.grid{grid-template-columns:minmax(0,1.85fr) minmax(310px,1fr);margin-top:16px}
+section{padding:20px 22px}section>.row:first-child{min-height:32px}
+.link{color:var(--blue);font-size:13px;padding:5px 3px}.badge{display:inline-block;background:#fff1dd;color:#995207;border-radius:5px;padding:0 7px;font-size:13px;margin-left:8px}
+.switch{display:flex;gap:2px;background:#f1f4f9;padding:3px;border-radius:7px}.switch button{padding:4px 10px;font-size:13px;color:var(--muted)}.switch [aria-pressed=true]{background:white;box-shadow:0 1px 4px #27386622;color:var(--blue);font-weight:600;border-radius:5px}
+.legend{margin:13px 0 0;font-size:12px;color:var(--muted)}.legend i{width:9px;height:9px;border-radius:50%;margin-right:5px;display:inline-block}
+#plot{position:relative;height:211px;padding:19px 10px 0 26px}#plot>svg{width:100%;height:164px;display:block;overflow:visible}
+.axis{display:flex;justify-content:space-between;font:12px "Segoe UI";color:var(--muted);margin-top:10px}
+.tick{position:absolute;left:0;color:var(--muted);font-size:12px;transform:translateY(-50%)}
+.todo,.log{width:100%;justify-content:start;text-align:left;gap:12px;padding:14px 2px;border-bottom:1px solid #eaf0f6;border-radius:0}.todo:last-child,.log:last-child{border:0}
+.todo{min-height:80px}.todo span,.log span{flex:1;min-width:0}.todo small,.log small{display:block;margin-top:3px}.todo strong{font-size:20px}.todo>svg{width:14px;color:#8695ae}
+.tile{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:var(--bg,#eaf1ff);color:var(--fg,var(--blue));flex:none}
+.quick{grid-template-columns:repeat(3,1fr);gap:7px;margin-top:10px}.quick button{font-size:13px;flex-direction:column;padding:8px 0;gap:5px}
+.log{padding:12px 2px}.log time{font-size:13px;color:var(--muted)}.log b{font-weight:500}.done{color:var(--teal);font-size:12px;background:#e5f7f2;padding:3px 7px;border-radius:5px}
+dialog{width:min(440px,92vw);border:0;border-radius:14px;padding:24px;color:inherit}dialog::backdrop{background:#0b1d3959}dialog p{padding:15px 0;border-bottom:1px solid var(--line)}dialog small{display:block;margin-top:18px}
+#shade,.bottom{display:none}.fold aside{width:72px;padding:0 10px}.fold aside :is(span,em,small,footer){display:none}.fold aside button,.fold .brand{justify-content:center;padding:0}.fold main{margin-left:72px}
+@media(max-width:1150px){.wrap{padding:18px}.card{padding:14px}.spark{width:26%;right:9px;bottom:32px}.grid{grid-template-columns:minmax(0,1.5fr) minmax(270px,1fr)}section{padding:16px}.card strong{font-size:27px}}
+@media(max-width:1000px){aside{display:none}main{margin:0}.open aside{display:flex}.open #shade{display:block;position:fixed;inset:0;background:#0b1d3966;z-index:3}header{padding:0 16px}}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.cards{grid-template-columns:1fr 1fr;gap:10px}.wrap{padding:16px 14px 96px}header{height:55px;padding:0 10px}.crumb,.spark,.rolehint{display:none}.intro small{display:block;padding:0}.intro{margin-bottom:14px}.intro .pair{display:block}.intro button{font-size:13px;padding:10px}h1{font-size:22px}h2{font-size:16px}.card{padding:12px}.card .pair{font-size:13px}.card strong{font-size:26px}.grid{gap:12px;margin-top:12px}.todo{min-height:63px;padding:9px 0}.todo small,.log small{font-size:12px}.queue{grid-row:1}.quickbox{grid-row:2}.log{gap:7px}.log .tile{display:none}.bottom{display:flex;background:white;border-top:1px solid var(--line);position:fixed;bottom:0;left:0;right:0;padding-bottom:env(safe-area-inset-bottom);z-index:2}.bottom button{flex:1;padding:10px 0;flex-direction:column;font-size:12px;gap:4px}.bottom button:first-child{color:var(--blue);font-weight:600}.switch button{padding:6px}.axis{font-size:11px}.pair{gap:8px}}
+</style>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></symbol>
+<symbol id="clipboard" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="16" rx="1.5"/><path d="M9 5V3h6v2M9 10h6M9 14h6M9 18h3"/></symbol>
+<symbol id="history" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.7 7M3 5v6h6m3-4v6l4 2"/></symbol>
+<symbol id="wrench" viewBox="0 0 24 24"><path d="M14 6a5 5 0 0 0-6.7 6.7L3.2 17a2.7 2.7 0 0 0 3.8 3.8l4.3-4.2A5 5 0 0 0 18 10l-3 3-4-4Z"/></symbol>
+<symbol id="box" viewBox="0 0 24 24"><path d="m12 3 9 5v9l-9 5-9-5V8l9-5Zm0 10 9-5M12 13 3 8m9 5v9M7.5 5.5l9 5"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M14 3H5v18h14V8l-5-5Zm0 0v5h5M8 12h8M8 16h8"/></symbol>
+<symbol id="photo" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-5 4 4 4-5 5 6"/></symbol>
+<symbol id="settings" viewBox="0 0 24 24"><path d="m10 3-.6 2.2-2 .9-2-.6-2 3.5 1.5 1.6v2.3L3.4 15l2 3.4 2-.5 2 .9.6 2.2h4l.6-2.2 2-.9 2 .5 2-3.4-1.5-1.7v-2.2L20.6 9l-2-3.5-2 .6-2-.9L14 3Z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+<symbol id="warning" viewBox="0 0 24 24"><path d="m12 3 10 18H2L12 3Zm0 6v5m0 3v.1"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+<symbol id="phone" viewBox="0 0 24 24"><path d="m5 3 4 1 1 5-3 2a16 16 0 0 0 6 6l2-3 5 1 1 4c-1 3-6 2-10-1S2 7 5 3Z"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+<symbol id="compose" viewBox="0 0 24 24"><path d="M4 5h10M4 10h6M4 15h4m3 4 1-5L20 6l3 3-8 8z"/></symbol>
+<symbol id="dashboard" viewBox="0 0 24 24"><path d="M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z"/></symbol>
+<symbol id="archive" viewBox="0 0 24 24"><path d="M3 4h18v5H3zM5 9v11h14V9M9 13h6"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 2 2 5v14q5-3 10 1 5-4 10-1V5q-5-3-10 1v14"/></symbol>
+<symbol id="wallet" viewBox="0 0 24 24"><path d="M3 6l13-4 2 4M3 6h17v14H3zM20 11h-6v5h6"/></symbol>
+<symbol id="stock" viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v11H3zM8 21v-9h8v9M8 15h8"/></symbol>
+<symbol id="tasks" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/></symbol>
+<symbol id="chart" viewBox="0 0 24 24"><path d="M3 3v18h18M7 17v-5m5 5V7m5 10V4"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 6v6l4 2"/></symbol>
+<symbol id="people" viewBox="0 0 24 24"><path d="M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM2 21v-2a8 6 0 0 1 16 0v2M17 5q6 3 1 7m1 3q3 1 3 6"/></symbol>
+</svg>
+<aside><div class="brand"><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="9" fill="#3975ee"/><path d="M7 16v13h22V16M6 15l3-8h18l3 8q-3 6-8 1-4 5-8 0-5 5-8-1Z" stroke="white" fill="none" stroke-width="2" stroke-linejoin="round"/><path d="M15 29v-7h6v7" stroke="white" fill="none" stroke-width="2"/></svg><span>门店助手</span></div><nav></nav><footer><b>本地预览</b>方案 B</footer></aside>
+<div id="shade"></div><main><header><div class="pair"><button id="menu" aria-label="展开或折叠导航">☰</button><span class="crumb">门店工作区　 /　 工作台</span><span class="tag">样例数据</span></div><div class="pair"><small class="rolehint">切换预览身份</small><div class="switch"><button data-role="0">老板</button><button data-role="1">师傅</button></div><span class="avatar"></span></div></header><div class="wrap"></div></main>
+<div class="bottom"></div><dialog><div class="row"><h2></h2><button onclick="this.closest('dialog').close()">关闭</button></div><div id="content"></div><small>交互样例 · 不会写入门店数据</small></dialog>
+<script>
+const $=s=>document.querySelector(s),ico=k=>`<svg class="ic" aria-hidden="true"><use href="#${k}"/></svg>`;
+let worker=false;
+const names={'工作台':'dashboard','待核对草稿':'clipboard','售后档案':'archive','售后来源':'file','工费台账':'wallet','维修辅助':'wrench','库存查询':'stock','登记入库':'plus','出库':'box','预留查询':'clock','经营报表':'chart','进货统计':'chart','库存流水':'tasks','库存对账':'book','资料与设置':'settings','我的工单':'clipboard','我的工费':'wallet','申报工费':'compose','维修资料':'book','安排工作':'people','新建任务':'plus','工费审核':'wallet','售后核对':'archive','库存草稿':'box','今天的安排':'clock','今日入库':'stock','今日出库':'box','新增售后':'archive','当前待付':'wallet','今日工单':'clipboard','已完成':'check','待申报':'compose','本人待付':'wallet'};
+const blue='#285fd2',teal='#078879',orange='#b96810',purple='#7153bd';
+const tile=(k,c=blue)=>`<i class="tile" style="--fg:${c};--bg:${c}10">${ico(names[k])}</i>`;
+const btn=k=>`<button data-show="${k}">${ico(names[k])}<span>${k}</span></button>`;
+const daily=[6,10,7,15,9,10,12],sold=[4,6,5,9,7,10,8];
+const path=(a,w,h,max)=>a.map((v,i)=>[i*w/(a.length-1),h-v*h/max].join(',')).join(' ');
+const spark=(a,c,i)=>`<svg class="spark" viewBox="0 0 100 46" preserveAspectRatio="none"><defs><linearGradient id="g${i}" x2="0" y2="1"><stop stop-color="${c}" stop-opacity=".23"/><stop offset="1" stop-color="${c}" stop-opacity=".01"/></linearGradient></defs><polygon fill="url(#g${i})" points="0,46 ${path(a,100,42,Math.max(...a)+1)} 100,46"/><polyline points="${path(a,100,42,Math.max(...a)+1)}" fill="none" stroke="${c}" stroke-linejoin="round" stroke-width="2"/></svg>`;
+function chart(days){
+ const a=days===7?daily:[5,8,4,9,14,11,7,8,12,8,6,9,10,15,12,9,15,7,5,9,13,10,8,...daily], b=days===7?sold:[2,5,3,6,10,7,9,6,7,4,6,4,7,12,8,9,10,6,8,5,9,6,5,...sold];
+ const dates=days===7?['12/06','12/07','12/08','12/09','12/10','12/11','12/12']:['11/13','11/18','11/23','11/28','12/03','12/08','12/12'];
+ $('#plot').innerHTML=[16,12,8,4,0].map((v,i)=>`<span class="tick" style="top:${19+41*i}px">${v}</span>`).join('')+`<svg role="img" aria-label="入库 ${a.reduce((x,y)=>x+y)} 件，出库 ${b.reduce((x,y)=>x+y)} 件" viewBox="0 0 580 164" preserveAspectRatio="none"><defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="#3975ee" stop-opacity=".16"/><stop offset="1" stop-color="#3975ee" stop-opacity=".01"/></linearGradient></defs>${[0,41,82,123,164].map(y=>`<path d="M0 ${y}h580" stroke="#dfe7f2" stroke-dasharray="4 4"/>`).join('')}<polygon fill="url(#area)" points="0,164 ${path(a,580,164,16)} 580,164"/>${[a,b].map((arr,i)=>`<g stroke="${i?teal:blue}" fill="white" stroke-width="2.5"><polyline vector-effect="non-scaling-stroke" points="${path(arr,580,164,16)}" fill="none" stroke-linejoin="round"/>${arr.map((v,j)=>`<circle cx="${580*j/(days-1)}" cy="${164-v*164/16}" r="${days===7?4:2}"><title>${i?'出库':'入库'} ${v} 件</title></circle>`).join('')}</g>`).join('')}</svg><div class="axis">${dates.map(d=>'<span>'+d+'</span>').join('')}</div>`;
+ document.querySelectorAll('[data-days]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.days===days))
+}
+const jobs=[['维修辅助','09:00　松林花园','壁挂炉报修 · 已完成','查看'],['我的工单','11:00　晴川小区','热水器安装 · 已完成','查看'],['我的工单','14:30　新城公寓','采暖设备安装 · 待上门','查看']];
+function render(){
+ const groups=worker?[['','工作台','我的工单','我的工费'],['工具','维修辅助','维修资料','售后档案','库存查询']]:[['','工作台','待核对草稿'],['门店业务','售后档案','售后来源','工费台账','维修辅助'],['库存管理','库存查询','登记入库','出库','预留查询'],['统计与核对','经营报表','进货统计','库存流水','库存对账'],['管理','资料与设置']];
+ $('nav').innerHTML=groups.map(([title,...items])=>(title?'<small>'+title+'</small>':'')+items.map(btn).join('')).join('');
+ $('nav button').className='active';if(!worker)$('nav button:nth-child(2)').innerHTML+='<em>3</em>';
+ $('.avatar').textContent=worker?'李':'陈';
+ document.querySelectorAll('[data-role]').forEach(b=>b.setAttribute('aria-pressed',Boolean(+b.dataset.role)===worker));
+ $('.bottom').innerHTML=(worker?['工作台','我的工单','维修辅助','我的工费']:['工作台','库存查询','工费台账','经营报表']).map(btn).join('');
+ const stats=worker?[['今日工单',3,'单','安装 2 · 维修 1',daily],['已完成',2,'单','还剩 1 单',sold],['待申报',1,'单','安装工费待填',[1,3,0,2,0,1,1]],['本人待付','¥320','','已核定 · 2 笔',[1,3,4,3,6,4,5]]]:[['今日入库',12,'件','较昨日 <b style="color:#078879">↑ 20%</b>',daily],['今日出库',8,'件','较昨日 <b style="color:#b96810">↓ 20%</b>',sold],['新增售后',5,'条','较昨日 <b style="color:#078879">↑ 25%</b>',[1,3,2,4,2,4,5]],['当前待付','¥1,280','','共 6 笔工费',[6,8,4,9,7,10,8]]];
+ const tasks=worker?[['我的工单','待上门','14:30 · 新城公寓',1],['申报工费','待申报工费','晴川小区 · 安装',1],['我的工费','待老板核对','松林花园 · 维修',1]]:[['工费审核','待审核工费','2 位师傅提交了申报',3],['库存草稿','库存待确认','1 笔入库、1 笔出库',2],['售后核对','售后待核对','1 条记录需要补充日期',1]];
+ const quick=worker?['我的工单','申报工费','维修辅助','维修资料','售后档案','我的工费']:['库存查询','登记入库','出库','安排工作','维修辅助','经营报表'];
+ const logs=worker?jobs:[['出库','普通出库 · G24B1S','一号库　2 件','11:45'],['工费台账','安装工费结算','李师傅　¥200.00','10:52'],['售后档案','新建售后档案','松林花园　维修','09:36']];
+ const action=worker?'申报工费':'新建任务';
+ $('.wrap').innerHTML=`<div class="row intro"><div class="pair"><h1>${worker?'李师傅的工作台':'工作台'}</h1><small>2026 年 12 月 12 日　星期六</small></div><button class="primary" data-show="${action}">${ico('plus')}${action}</button></div>
+ <div class="cards">${stats.map(([k,v,u,s,a],i)=>`<button class="card" data-show="${k}" style="--accent:${[blue,teal,purple,orange][i]}"><div class="pair">${ico(names[k])}${k}</div><strong>${v}</strong><small>${u}</small><p>${s}</p>${worker?'':spark(a,[blue,teal,purple,orange][i],i)}</button>`).join('')}</div>
+ <div class="grid">${worker?'':`<section><div class="row"><h2>进出库趋势</h2><div class="switch"><button data-days="7">近 7 天</button><button data-days="30">近 30 天</button></div></div><div class="pair legend"><span><i style="background:${blue}"></i>入库</span><span><i style="background:${teal}"></i>出库</span>单位：件</div><div id="plot"></div></section>`}
+ <section class="queue"><div class="row"><h2>${worker?'工作进度':'待我处理'}<span class="badge">${worker?3:6}</span></h2><button class="link" data-show="${worker?'我的工单':'待办明细'}">查看全部 →</button></div>${tasks.map(([k,t,s,n],i)=>`<button class="todo" data-show="${k}">${tile(k,[orange,blue,purple][i])}<span><b>${t}</b><small>${s}</small></span><strong>${n}</strong>${ico('chevron')}</button>`).join('')}</section>
+ <section class="logs"><div class="row"><h2>${worker?'今日安排':'最近业务'}</h2><small>12 月 12 日</small></div>${logs.map(([k,t,s,time],i)=>`<button class="log" data-show="${k}">${tile(k,[teal,orange,blue][i])}<span><b>${t}</b><small>${s}</small></span>${worker?'':'<div class="done">已完成</div>'}<time>${time}</time></button>`).join('')}</section>
+ <section class="quickbox"><div class="row"><h2>常用操作</h2></div><div class="quick">${quick.map((k,i)=>`<button data-show="${k}">${tile(k,[blue,teal,purple,orange,blue,teal][i])}${k}</button>`).join('')}</div></section></div>`;
+ if(!worker)chart(7);else $('.quickbox').style.gridColumn='1/-1';
+}
+function show(k){
+ if(k==='工作台'){window.scrollTo(0,0);return}
+ const sub={'新建任务':['登记入库','出库','售后来源','安排工作'],'待办明细':['工费审核','库存草稿','售后核对'],'待核对草稿':['库存草稿','售后核对'],'我的工单':jobs.map(r=>r[1]+' · '+r[2]),'工费审核':['李师傅 · 安装 2 单','张师傅 · 维修 1 单'],'库存草稿':['一号库 · 入库 1 笔','二号库 · 出库 1 笔'],'售后核对':['松林花园 · 待补充日期'],'申报工费':['晴川小区 · 热水器安装','可填写实际工作、工费项目和代收款抵扣情况。'],'我的工费':['已核定待付 ¥320.00','松林花园 · 待老板核对 1 笔'],'经营报表':['今日入库 12 件，出库 8 件，净增加 4 件。','新增售后 5 条，当前待付工费 ¥1,280。'],'库存查询':['一号库 · G24B1S　可售 6 件','二号库 · G18B1S　可售 3 件'],'当前待付':['李师傅 · ¥320','张师傅 · ¥960'],'维修辅助':['查询机型、故障说明和说明书原页。'],'安排工作':['选择工作日期、安装或维修、师傅和工作地点。']};
+ $('dialog h2').textContent=k;
+ $('#content').innerHTML=(sub[k]||[...document.querySelectorAll('.card,.log')].filter(b=>b.dataset.show===k).map(b=>b.innerText.replaceAll('\n',' · '))).map(t=>names[t]||sub[t]?'<button data-show="'+t+'">'+t+' →</button>':'<p>'+t+'</p>').join('')||'<p>此处为工作台入口预览，业务操作请在正式工作台完成。</p>';
+ if(!$('dialog').open)$('dialog').showModal()
+}
+document.onclick=e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.id==='menu'){document.body.classList.toggle(innerWidth<=1000?'open':'fold');return}
+ if(b.dataset.role!=null){worker=!!+b.dataset.role;render()}
+ if(b.dataset.days)chart(+b.dataset.days);
+ if(b.dataset.show){document.body.classList.remove('open');show(b.dataset.show)}
+}
+$('#shade').onclick=()=>document.body.classList.remove('open');
+window.onresize=()=>{if(innerWidth<=1000)document.body.classList.remove('fold');else document.body.classList.remove('open')};
+render()
+</script></html>
