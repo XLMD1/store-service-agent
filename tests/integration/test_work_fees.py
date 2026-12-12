@@ -40,6 +40,12 @@ def test_actual_work_report_requires_owner_review(application):
         technician(owner, worker, 'demo-worker')
         fee = report(worker)
         assert fee['state'] == 'review'
+        assert owner.get(BASE + '/overview').json()['review'] == 1
+        overview = worker.get(BASE + '/overview').json()
+        assert overview['review'] == 1 and overview['payable'] == 0
+        with TestClient(application) as other:
+            technician(owner, other, 'second-worker')
+            assert other.get(BASE + '/overview').json()['review'] == 0
         assert fee['report']['result'] == '已上门检查，待配件'
         assert fee['claimed_cents'] == 6000
         assert owner.get(BASE).json()['totals']['payable'] == 0
@@ -49,6 +55,7 @@ def test_actual_work_report_requires_owner_review(application):
         assert approved.status_code == 200, approved.text
         assert approved.json()['state'] == 'payable'
         assert approved.json()['confirmed_cents'] == 5000
+        assert worker.get(BASE + '/overview').json()['payable'] == 5000
         history = worker.get(BASE + '/' + fee['id']).json()
         assert history['claimed_cents'] == 6000
         assert history['events'][-1]['decision']['reason'] == '按实际核定'

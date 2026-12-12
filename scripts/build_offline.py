@@ -43,7 +43,9 @@ def build(manual, notes):
 
         project_files = subprocess.check_output(
             ["git", "ls-files", "-z", "app", "migrations"], cwd=ROOT).decode().split("\0")
-        for name in filter(None, project_files + ["app/updates.py", "app/web/store.webmanifest", "app/web/assets/store-192.png",
+        for name in filter(None, project_files + ["app/business_report.py", "app/business_analysis.py",
+                                                  "app/web/business-report.js", "app/web/business-report.css",
+                                                  "app/updates.py", "app/web/store.webmanifest", "app/web/assets/store-192.png",
                                                   "app/web/assets/store-512.png", "alembic.ini"]):
             path = Path(name)
             if path.name.startswith("mock") or path.suffix not in {

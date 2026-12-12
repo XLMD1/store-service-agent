@@ -60,17 +60,18 @@ function agentCalendar(month,selected,tasks){
   const completed=tasks.filter(task=>task.state==='completed');
   const counts=new Map();for(const task of completed){const key=agentDateKey(task.created_at);counts.set(key,(counts.get(key)||0)+1);}
   const today=agentDateKey(new Date());
-  return `<div class="agent-calendar-head"><div><h3>${year}年${number}月</h3><p class="muted">按创建日期 · 已完成 ${completed.length}项</p></div><div class="actions"><button type="button" id="agent-month-prev" aria-label="上个月">‹</button><button type="button" id="agent-calendar-today">今天</button><button type="button" id="agent-month-next" aria-label="下个月">›</button></div></div><div class="agent-calendar-content"><div><div class="agent-calendar-week" aria-hidden="true">${['一','二','三','四','五','六','日'].map(day=>`<span>${day}</span>`).join('')}</div><div class="agent-calendar-grid" role="group" aria-label="${year}年${number}月日期">${'<span aria-hidden="true"></span>'.repeat(padding)}${Array.from({length:days},(_,index)=>{const date=month+'-'+String(index+1).padStart(2,'0'),count=counts.get(date)||0;return `<button type="button" data-agent-date="${date}" aria-pressed="${date===selected}" ${date===today?'aria-current="date"':''} aria-label="${number}月${index+1}日，${count}项已完成"><span>${index+1}</span><small>${count?count+'项':'&nbsp;'}</small></button>`;}).join('')}</div><p class="muted agent-calendar-note">日期上只统计已完成任务。选中日期可查看当天的全部任务。</p></div><section id="agent-day-tasks" class="agent-day-tasks" aria-live="polite"></section></div>`;
+  return `<div class="agent-calendar-head"><div><h3>${year}年${number}月</h3><p class="muted">按创建日期 · 已完成 ${completed.length}项</p></div><div class="actions"><button type="button" id="agent-month-prev" aria-label="上个月">‹</button><button type="button" id="agent-calendar-today">今天</button><button type="button" id="agent-month-next" aria-label="下个月">›</button></div></div><button id="calendar-toggle" aria-expanded="false" aria-controls="center-dates">按日期筛选</button><div class="agent-calendar-content"><div id="center-dates"><div class="agent-calendar-week" aria-hidden="true">${['一','二','三','四','五','六','日'].map(day=>`<span>${day}</span>`).join('')}</div><div class="agent-calendar-grid" role="group" aria-label="${year}年${number}月日期">${'<span aria-hidden="true"></span>'.repeat(padding)}${Array.from({length:days},(_,index)=>{const date=month+'-'+String(index+1).padStart(2,'0'),count=counts.get(date)||0;return `<button type="button" data-agent-date="${date}" aria-pressed="${date===selected}" ${date===today?'aria-current="date"':''} aria-label="${number}月${index+1}日，${count}项已完成"><span>${index+1}</span><small>${count?count+'项':'&nbsp;'}</small></button>`;}).join('')}</div><p class="muted agent-calendar-note">日期上显示已完成数，点击日期筛选。</p><button id="calendar-month-all">查看整月</button></div><section id="agent-day-tasks" class="agent-day-tasks" aria-live="polite"></section></div>`;
 }
 function bindAgentCalendar(month,selected,tasks){
   const choose=date=>{
     state.agentDay=date;
     document.querySelectorAll('[data-agent-date]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.agentDate===date)));
-    const rows=tasks.filter(task=>agentDateKey(task.created_at)===date),[,number,day]=date.split('-').map(Number);
-    $('#agent-day-tasks').innerHTML=`<h3>${number}月${day}日 <span class="muted">已完成 ${rows.filter(task=>task.state==='completed').length}项</span></h3>${agentTaskRows(rows,{empty:'这一天没有符合条件的任务。'})}`;
-    bindAgentDeletes($('#agent-day-tasks'),agentHomePage);
+    const rows=date?tasks.filter(task=>agentDateKey(task.created_at)===date):tasks;
+    const label=date?date.slice(5).replace('-','月')+'日':'整月';
+    $('#agent-day-tasks').innerHTML=`<h3>${label} <span class="muted">共 ${rows.length} 项</span></h3>${agentTaskRows(rows,{empty:'没有符合条件的任务。'})}`;
+    bindAgentDeletes($('#agent-day-tasks'),taskCenterPage);
   };
-  const change=async(next,focus)=>{state.agentMonth=next;await agentHomePage();$(focus)?.focus();};
+  const change=async(next,focus)=>{state.agentMonth=next;await taskCenterPage();$(focus)?.focus();};
   $('#agent-month-prev').onclick=()=>change(agentMonthChange(month,-1),'#agent-month-prev').catch(error=>notify(error.message));
   $('#agent-month-next').onclick=()=>change(agentMonthChange(month,1),'#agent-month-next').catch(error=>notify(error.message));
   $('#agent-calendar-today').onclick=()=>{const today=agentDateKey(new Date());state.agentDay=today;if(today.startsWith(month)){choose(today);$(`[data-agent-date="${today}"]`).focus();}else change(today.slice(0,7),`[data-agent-date="${today}"]`).catch(error=>notify(error.message));};
@@ -84,47 +85,176 @@ function bindAgentCalendar(month,selected,tasks){
       else try{await change(date.slice(0,7),`[data-agent-date="${date}"]`);}catch(error){notify(error.message);}
     };
   });
+  const toggle=$('#calendar-toggle');
+  toggle.onclick=()=>toggle.setAttribute('aria-expanded',toggle.getAttribute('aria-expanded')!=='true');
+  if(selected)toggle.setAttribute('aria-expanded','true');
+  $('#calendar-month-all').onclick=()=>choose(null);
   choose(selected);
 }
+function dailyOverview(owner){
+  const stats=$('#daily-stats'), panel=$('#daily-main'), fees=$('#daily-fees');
+  const card=(label,value,note,symbol,href)=>`<a class="panel" href="${href}">
+    <span>${icon(symbol)}${label}</span><strong>${value}</strong><small>${note}</small></a>`;
+  const row=(label,n,state)=>`<a class="daily-row" href="#work-fees?state=${state}">${icon('wallet')}${label}<b>${n}</b> ›</a>`;
+  api('/work-fees/overview').then(data=>{
+    if(!stats.isConnected)return;
+    fees.innerHTML=owner?row('待审核工费',data.review,'review'):
+      row('待申报工费',data.assigned,'assigned')+row('待老板核对',data.review,'review');
+    if(owner)return;
+    const jobs=data.jobs;
+    stats.innerHTML=card('今日安排',jobs.length+' 单',data.today,'tasks','#work-fees')+
+      card('待申报',data.assigned+' 单','全部安排','compose','#work-fees?state=assigned')+
+      card('待老板核对',data.review+' 单','已提交申报','clock','#work-fees?state=review')+
+      card('本人待付',feeMoney(data.payable),'已核定','wallet','#work-fees?state=payable');
+    panel.innerHTML='<h2>今日安排</h2>'+(jobs.map(j=>`<a class="daily-row" href="${feeDetailLink(j.id)}">${icon('tasks')}
+      <span>${esc(j.work.location)} · ${esc(j.work.description)}</span><b>${feeStatuses[j.state]}</b> ›</a>`).join('')||'今天暂无安排');
+  }).catch(()=>{
+    fees.innerHTML='<a href="#work-fees">工费概况暂不可用，查看台账</a>';
+    if(!owner){stats.textContent='暂时无法读取本人概况';panel.innerHTML='<a href="#work-fees">查看工作安排</a>';}
+  });
+  if(!owner)return;
+  api('/reports/business?period=today').then(({current,snapshot,changes})=>{
+    if(!stats.isConnected)return;
+    const metric=(label,key,unit,symbol)=>{
+      const c=changes[key], value=current.metrics[key];
+      const note=!c?'建账覆盖不足':!c.delta?'与昨日持平':'较昨日 '+(c.delta>0?'↑ ':'↓ ')+Math.abs(c.delta)+unit;
+      return card(label,value==null?'—':value+' '+unit,note,symbol,'#business-report');
+    };
+    stats.innerHTML=metric('今日入库','inbound','件','stock')+metric('今日出库','total_out','件','box')+
+      metric('新增档案','archived','条','archive')+card('当前待付',feeMoney(snapshot.payable_cents),'全部核定工费中待付金额','wallet','#work-fees?state=payable');
+    panel.innerHTML=`<div class="daily-head"><h2>进出库趋势</h2><div><button data-days="7">近 7 天</button><button data-days="30">近 30 天</button></div></div>
+      <div id="daily-chart" aria-live="polite"></div>`;
+    const chart=$('#daily-chart'),buttons=panel.querySelectorAll('[data-days]');
+    let request=0;
+    async function draw(days){
+      const seq=++request;
+      buttons.forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.days)===days));
+      chart.textContent='正在读取趋势…';
+      const end=current.end;
+      const start=new Date(Date.parse(end)-(days-1)*86400000).toISOString().slice(0,10);
+      try{
+        const data=await api('/reports/business?period=custom&details=true&start='+start+'&end='+end);
+        if(seq!==request||!chart.isConnected)return;
+        if(data.current.metrics.inbound==null){chart.textContent='该时段暂无已建账库存。';return;}
+        const trend=data.details.trend;
+        const max=Math.max(4,Math.ceil(Math.max(...trend.flatMap(r=>[r.inbound,r.total_out]))/4)*4);
+        const x=i=>i*580/(days-1),y=v=>160-160*v/max;
+        const line=(key,color)=>`<polyline points="${trend.map((r,i)=>x(i)+','+y(r[key])).join(' ')}" stroke="${color}" fill="none" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+          ${trend.map((r,i)=>`<circle cx="${x(i)}" cy="${y(r[key])}" r="3" fill="white" stroke="${color}" stroke-width="2"><title>${r.start} 入库 ${r.inbound} 件，出库 ${r.total_out} 件</title></circle>`).join('')}`;
+        chart.innerHTML=`<div class="daily-key">● 入库　<span>● 出库</span>　单位：件 ${data.current.coverage==='partial'?'· 仅已建账部分':''}</div>
+          <div class="daily-plot"><div>${[4,3,2,1,0].map(n=>'<small>'+n*max/4+'</small>').join('')}</div>
+          <svg viewBox="0 0 580 160" preserveAspectRatio="none" role="img" aria-label="本期入库 ${data.current.metrics.inbound} 件，出库 ${data.current.metrics.total_out} 件">
+          ${[0,40,80,120,160].map(v=>`<path d="M0 ${v}h580" stroke="#dae3ee" stroke-dasharray="4 4"/>`).join('')}
+          ${line('inbound','#315db5')}${line('total_out','#078578')}</svg>
+          <div>${[0,1,2,3].map(n=>'<small>'+trend[Math.round(n*(days-1)/3)].start.slice(5).replace('-','/')+'</small>').join('')}</div></div>`;
+      }catch{if(seq===request)chart.textContent='趋势读取失败，请重新选择时间范围。';}
+    }
+    buttons.forEach(b=>b.onclick=()=>draw(Number(b.dataset.days)));
+    draw(7);
+  }).catch(()=>{stats.textContent='经营概况暂不可用';panel.innerHTML='<a href="#business-report">前往经营报表重试</a>';});
+}
+
+function mergeWorkbenchTasks(stock,service){
+  return [
+    ...(stock.value||[]).map(task=>({...task,kind:'inventory'})),
+    ...(service.value?.items||[]).map(task=>({...task,kind:'service'}))
+  ].sort((left,right)=>Date.parse(right.created_at)-Date.parse(left.created_at)||left.id.localeCompare(right.id));
+}
+
+async function taskCenterPage(){
+  const version=++agentPageVersion,route=location.hash;
+  const params=new URLSearchParams(route.split('?')[1]);
+  const month=state.agentMonth||agentDateKey(new Date()).slice(0,7);
+  const statuses={all:'全部状态',pending:'待处理',completed:'已完成',cancelled:'已取消'};
+  const status=Object.hasOwn(statuses,params.get('status'))?params.get('status'):'all';
+  const pending=status==='pending';
+  const types={all:'全部任务'};
+  if(hasPermission('inventory.read'))types.inventory='库存';
+  if(hasPermission('service.read'))types.service='售后';
+  const kind=Object.hasOwn(types,params.get('kind'))?params.get('kind'):'all';
+  const query=pending?'?pending_only=true':'?month='+month;
+  const [stock,service]=await Promise.allSettled([
+    types.inventory&&kind!=='service'?api('/agent/tasks'+query):[],
+    types.service&&kind!=='inventory'?api(serviceTaskPath+query):{items:[]}
+  ]);
+  if(version!==agentPageVersion||route!==location.hash)return;
+  const failed=[stock,service].some(r=>r.status==='rejected');
+  const tasks=mergeWorkbenchTasks(stock,service).filter(t=>pending?!['completed','cancelled'].includes(t.state):status==='all'||t.state===status);
+  const tabs=(key,values,active)=>`<div class="workbench-modes" role="group" aria-label="${key==='kind'?'任务类型':'任务状态'}">
+    ${Object.entries(values).map(([value,label])=>`<button data-filter="${key}" value="${value}" aria-pressed="${value===active}">${label}</button>`).join('')}</div>`;
+  shell('任务中心','查看并继续处理本人创建的库存和售后任务',`<section class="panel task-center">
+    ${tabs('kind',types,kind)}${tabs('status',statuses,status)}
+    ${failed?'<p class="state warning">部分任务读取失败，请重试。</p><button id="center-retry">重试</button>':''}
+    ${pending?`<h2>全部月份 · 待处理 ${tasks.length} 项</h2>${agentTaskRows(tasks,{empty:failed?'':'暂无待处理任务。'})}`:
+      `<div id="workbench-calendar">${agentCalendar(month,null,tasks)}</div>`}
+    </section>`,'<button class="primary" id="center-create">＋ 新建任务</button>',true);
+  $('#center-create').onclick=()=>{location.hash='home?create=1';};
+  if(failed)$('#center-retry').onclick=()=>taskCenterPage().catch(e=>notify(e.message));
+  document.querySelectorAll('.task-center [data-filter]').forEach(button=>button.onclick=()=>{
+    params.set(button.dataset.filter,button.value);
+    state.agentDay=null;
+    location.hash='task-center?'+params;
+  });
+  if(pending)bindAgentDeletes($('.task-center'),taskCenterPage);
+  else bindAgentCalendar(month,state.agentDay?.startsWith(month)?state.agentDay:null,tasks);
+}
+
 async function agentHomePage(){
   const version=++agentPageVersion,route=location.hash;
-  const today=agentDateKey(new Date()),month=state.agentMonth||today.slice(0,7);
-  const selected=state.agentDay?.startsWith(month)?state.agentDay:today.startsWith(month)?today:month+'-01';
+  const today=agentDateKey(new Date());
+  state.agentDay=null;
+  state.agentMonth=null;
   const stockAllowed=hasPermission('inventory.read'), serviceAllowed=hasPermission('service.read');
   const modes=[...(stockAllowed?['inventory']:[]),...(serviceAllowed?['service']:[])];
   const [provider,stockHistory,serviceHistory,stockPending,servicePending]=await Promise.allSettled([
     stockAllowed?api('/agent/status'):null,
-    stockAllowed?api('/agent/tasks?month='+month):[],
-    serviceAllowed?api(serviceTaskPath+'?month='+month):{items:[]},
+    stockAllowed?api('/agent/tasks'):[],
+    serviceAllowed?api(serviceTaskPath):{items:[]},
     stockAllowed?api('/agent/tasks?pending_only=true'):[],
     serviceAllowed?api(serviceTaskPath+'?pending_only=true'):{items:[]}
   ]);
   if(version!==agentPageVersion||route!==location.hash)return;
   const info=provider.status==='fulfilled'?provider.value:null;
   const status=!info?'模型状态不可用':info.test_double?'模型测试模式':info.configured?'DeepSeek已配置':'DeepSeek尚未配置';
-  const merge=(stock,service)=>[
-    ...(stock.value||[]).map(task=>({...task,kind:'inventory'})),
-    ...(service.value?.items||[]).map(task=>({...task,kind:'service'}))
-  ].sort((left,right)=>Date.parse(right.created_at)-Date.parse(left.created_at)||left.id.localeCompare(right.id));
   const labels={all:'全部',inventory:'库存',service:'售后'};
-  const pending=merge(stockPending,servicePending).filter(task=>!['completed','cancelled'].includes(task.state));
-  const rows=merge(stockHistory,serviceHistory);
+  const pending=mergeWorkbenchTasks(stockPending,servicePending).filter(task=>!['completed','cancelled'].includes(task.state));
+  const rows=mergeWorkbenchTasks(stockHistory,serviceHistory);
   const pendingFailed=[stockPending,servicePending].some(result=>result.status==='rejected');
   const historyFailed=[stockHistory,serviceHistory].some(result=>result.status==='rejected');
+  const owner=state.user.roles?.includes('owner');
   const shortcuts=[
-    [stockAllowed,'inventory','stock','查库存'],[serviceAllowed,'sources','archive','售后来源'],
+    [stockAllowed,'inventory','stock','查库存'],[stockAllowed&&canInbound(),'inbound','plus','登记入库'],
+    [!!outboundEntry(),outboundEntry().slice(1),'box','出库'],
+    [serviceAllowed,'sources','archive','售后来源'],[hasPermission('repair.answer'),'repair-assistant','wrench','维修辅助'],
+    [owner,'business-report','chart','经营报表'],
     [hasPermission('knowledge.read'),'knowledge','book','维修资料'],
     [hasPermission('work_fee.manage')||hasPermission('work_fee.report'),'work-fees','wallet','工费台账'],
-    [stockAllowed&&canInbound(),'inbound','plus','登记入库'],[stockAllowed,'reservations','clock','预留查询'],
-    [stockAllowed,'statistics','chart','进货统计']
+    [stockAllowed,'reservations','clock','预留查询'],
+    [stockAllowed,'statistics','chart','进货统计'],
+    [stockAllowed,'pending','tasks','待核对草稿'],[serviceAllowed,'service-search','book','售后档案'],
   ].filter(([allowed])=>allowed);
   const shortcut=([,page,symbol,label])=>`<a href="#${page}">${icon(symbol)}<span>${label}</span></a>`;
-  shell('工作台','整理库存或售后事项',`<div class="service-home">
+  shell('工作台',today+' · 北京时间',`<div class="board ${owner?'owner':'worker'}">
+    <div id="daily-stats" aria-live="polite">正在读取今日概况…</div>
+    <section class="panel" id="daily-main"></section>
+    <section class="panel" id="daily-next"><h2>${owner?'待我处理':'工作进度'}</h2>
+      <div id="daily-fees"></div>
+      ${modes.map(k=>`<a class="daily-row" href="#task-center?kind=${k}&status=pending">${icon(k==='inventory'?'tasks':'archive')}${labels[k]}待办<b>${pendingFailed?'请核对':pending.filter(t=>t.kind===k).length}</b> ›</a>`).join('')}
+    </section>
+    <section class="panel" id="daily-recent"><div class="daily-head"><h2>最近任务</h2><a href="#task-center">查看全部 →</a></div>
+      ${historyFailed?'部分任务暂时无法读取':rows.slice(0,5).map(t=>`<a class="daily-row" href="${t.kind==='service'?serviceTaskHref(t.id):'#task?id='+encodeURIComponent(t.id)}">${icon(t.kind==='service'?'archive':'tasks')}<span>${esc(t.text)}</span><small>${stamp(t.created_at)}</small></a>`).join('')||'暂无任务'}
+    </section>
+    <nav class="service-shortcuts panel" aria-label="常用功能">
+      <h2>常用操作</h2><div class="shortcut-grid">${shortcuts.slice(0,6).map(shortcut).join('')}</div>
+      ${shortcuts.length>6?`<details><summary>更多操作</summary><div class="shortcut-grid">${shortcuts.slice(6).map(shortcut).join('')}</div></details>`:''}
+    </nav>
+    </div><dialog id="task-dialog" aria-labelledby="task-heading">
     <section class="panel service-task">
-      <div class="workbench-task-heading">
-        <h2>${icon('compose')}新建任务</h2>
+      <div class="workbench-task-heading" title="按住标题栏拖动窗口">
+        <h2 id="task-heading">${icon('compose')}新建任务</h2>
         ${stockAllowed?`<p class="muted" id="workbench-provider">${esc(status)}
           ${hasPermission('account.manage')?' · <a href="#deepseek-settings" aria-label="DeepSeek 设置">设置</a>':''}</p>`:''}
+        <button id="task-close" aria-label="关闭新建任务">关闭</button>
       </div>
       <form id="agent-task-form" class="fields">
         ${modes.length>1?`<div class="workbench-modes" role="group" aria-label="任务类型">${modes.map(key=>
@@ -132,42 +262,32 @@ async function agentHomePage(){
         <label class="field"><span id="workbench-task-label"></span><textarea name="text" maxlength="10000" rows="4" required></textarea></label>
         <div class="prompt-chips" role="group" aria-label="快捷指令"></div>
         <div class="actions"><button class="primary" id="agent-start"></button></div>
-        <p class="muted">提交后打开任务详情。需要核对的事项可在「待我处理」继续。</p>
+        <p class="muted">提交后打开任务详情。可在任务中心继续处理。</p>
       </form>
     </section>
-    <aside class="panel service-pending" id="workbench-pending"><h2>待我处理</h2>
-      ${pendingFailed?'<p class="state warning">有一类待办暂时无法读取。</p><button type="button" data-workbench-retry>重试</button>':''}
-      ${pending.length?agentTaskRows(pending.slice(0,5),{canDelete:false}):pendingFailed?'':`<div class="pending-clear">
-        <svg viewBox="0 0 100 70" width="100" height="70" aria-hidden="true"><ellipse cx="50" cy="60" rx="37" ry="5" fill="#e2e9f6"/><g fill="#f3f7ff" stroke="#5977ad" stroke-width="2" stroke-linejoin="round"><path d="m18 48 10-23h44l10 23v10H18z"/><path d="M18 48h20l4 6h16l4-6h20"/><rect x="34" y="9" width="32" height="34" rx="5"/><path d="m42 26 6 6 11-13" fill="none"/></g></svg>
-        <strong>暂无待办</strong><p>手头的事项都处理好了。</p><button type="button" id="workbench-show-history">查看历史任务</button></div>`}
-      ${pending.length>5?`<details class="section-note"><summary>其余 ${pending.length-5} 项</summary>
-        ${agentTaskRows(pending.slice(5),{canDelete:false})}</details>`:''}
-      ${stockAllowed?'<a class="button section-note" href="#pending">查看库存待核对草稿</a>':''}
-    </aside>
-    <nav class="service-shortcuts" aria-label="常用功能">
-      <h2>常用操作</h2><div class="shortcut-grid">${shortcuts.slice(0,4).map(shortcut).join('')}</div>
-      ${shortcuts.length>4?`<details><summary>更多操作</summary><div class="shortcut-grid">${shortcuts.slice(4).map(shortcut).join('')}</div></details>`:''}
-    </nav>
-    <section class="panel service-recent" tabindex="-1"><h2>我的任务</h2>
-      ${modes.length>1?`<div class="workbench-modes" role="group" aria-label="历史任务类型">${['all',...modes].map(key=>
-        `<button type="button" data-workbench-history="${key}" aria-pressed="false">${labels[key]}</button>`).join('')}</div>`:''}
-      ${historyFailed?'<p class="state warning">有一类历史暂时无法读取。</p><button type="button" data-workbench-retry>重试</button>':''}
-      <div id="workbench-calendar"></div>
-    </section></div>`);
-  function showHistory(kind){
-    state.workbenchHistory=kind;
-    const filtered=kind==='all'?rows:rows.filter(task=>task.kind===kind);
-    const day=state.agentDay?.startsWith(month)?state.agentDay:selected;
-    document.querySelectorAll('[data-workbench-history]').forEach(button=>
-      button.setAttribute('aria-pressed',String(button.dataset.workbenchHistory===kind)));
-    $('#workbench-calendar').innerHTML=agentCalendar(month,day,filtered);
-    bindAgentCalendar(month,day,filtered);
-  }
-  const historyButton=$('#workbench-show-history');
-  if(historyButton)historyButton.onclick=()=>$('.service-recent').focus();
-  showHistory(modes.includes(state.workbenchHistory)?state.workbenchHistory:'all');
-  document.querySelectorAll('[data-workbench-history]').forEach(button=>button.onclick=()=>showHistory(button.dataset.workbenchHistory));
-  document.querySelectorAll('[data-workbench-retry]').forEach(button=>button.onclick=()=>agentHomePage().catch(error=>notify(error.message)));
+    </dialog>`,`<div class="daily-actions">${owner?'':'<a class="button" href="#work-fees?state=assigned">申报工费</a>'}<button id="daily-create" class="primary">＋ 新建任务</button></div>`);
+  dailyOverview(owner);
+  const dialog=$('#task-dialog');
+  const heading=dialog.querySelector('.workbench-task-heading');
+  heading.onpointerdown=event=>{
+    if(!event.isPrimary||event.button!==0||event.target.closest('a,button'))return;
+    const offset=new DOMMatrix(getComputedStyle(dialog).transform);
+    heading.setPointerCapture(event.pointerId);
+    heading.onpointermove=move=>{
+      if(move.pointerId!==event.pointerId)return;
+      dialog.style.setProperty('--dx',offset.m41+move.clientX-event.clientX+'px');
+      dialog.style.setProperty('--dy',offset.m42+move.clientY-event.clientY+'px');
+    };
+  };
+  heading.onlostpointercapture=()=>{heading.onpointermove=null;};
+  $('#task-close').onclick=()=>dialog.close();
+  $('#daily-create').onclick=()=>{
+    dialog.style.removeProperty('--dx');
+    dialog.style.removeProperty('--dy');
+    dialog.showModal();
+    dialog.scrollTop=0;
+    input.focus();
+  };
   const form=$('#agent-task-form'), input=form.elements.text;
   let mode=modes.includes(state.workbenchTaskMode)?state.workbenchTaskMode:modes[0];
   const inputKey=kind=>kind==='service'?'serviceWorkbenchText':'agentText';
@@ -181,7 +301,7 @@ async function agentHomePage(){
     chips.innerHTML=prompts.map(text=>`<button type="button">${text}</button>`).join('');
     for(const chip of chips.children)chip.onclick=()=>{
       const addition=(input.value.trim()?'\n':'')+chip.textContent;
-      if(input.value.length+addition.length>input.maxLength){notify('任务文字已达到长度限制。');return;}
+      if(input.value.length+addition.length>input.maxLength){dialog.close();notify('任务文字已达到长度限制。');return;}
       input.value+=addition;
       saveInput();
       input.focus();
@@ -195,6 +315,10 @@ async function agentHomePage(){
   };
   if(!mode){form.hidden=true;return;}
   showMode(mode);
+  if(route==='#home?create=1'){
+    history.replaceState(null,'','#home');
+    $('#daily-create').click();
+  }
   input.oninput=saveInput;
   form.querySelectorAll('[data-workbench-mode]').forEach(button=>button.onclick=()=>{
     saveInput();
@@ -219,7 +343,7 @@ async function agentHomePage(){
       location.hash=service?serviceTaskHref(task.id):'#task?id='+encodeURIComponent(task.id);
       if(!service)await runAgentTask(task.id,{expected_version:task.version});
     }catch(error){
-      if(form.isConnected)notify('尚未核实任务保存结果，请查看任务列表或按原请求重试。'+error.message);
+      if(form.isConnected){dialog.close();notify('尚未核实任务保存结果，请查看任务中心或按原请求重试。'+error.message);}
     }finally{
       form.removeAttribute('aria-busy');
       submit.textContent='整理'+labels[kind]+'任务';

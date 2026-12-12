@@ -1,12 +1,13 @@
 from datetime import date
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 
 from app.auth.models import User, UserRole
 from app.auth.router import check_write, current_user, database
-from app.auth.service import ensure_permission, identity, lock_accounts
+from app.auth.service import ensure_permission, identity, lock_accounts, now
 from app.work_fees.models import FeeEvent, WorkerFee, WorkOrder
 from app.work_fees.schemas import (Approve, Backfill, FeeDecision, FeeState, JobCreate, ReportUpdate, WorkerAdd,
                                    WorkReport)
@@ -59,6 +60,25 @@ def workers(user=Depends(current_user), db=Depends(database, scope='function')):
     rows = db.execute(select(User.id, User.username).join(UserRole)
                       .where(User.enabled.is_(True), UserRole.role == 'technician').order_by(User.username))
     return {'items': [{'id': worker_id, 'name': name} for worker_id, name in rows]}
+
+
+@router.get('/overview')
+def overview(user=Depends(current_user), db=Depends(database, scope='function')):
+    lock_accounts(db)
+    scope = read_scope(db, user)
+    today = now().astimezone(ZoneInfo('Asia/Shanghai')).date()
+    conditions = [WorkerFee.worker_id == scope] if scope else []
+    result = {'today': today, 'review': db.scalar(select(func.count()).select_from(WorkerFee)
+              .where(*conditions, WorkerFee.state == 'review'))}
+    if scope:
+        result['assigned'] = db.scalar(select(func.count()).select_from(WorkerFee)
+                                       .where(*conditions, WorkerFee.state == 'assigned'))
+        result['payable'] = db.scalar(select(func.sum(WorkerFee.confirmed_cents))
+                                      .where(*conditions, WorkerFee.state == 'payable')) or 0
+        rows = db.execute(FEE_ROWS.where(*conditions, WorkOrder.scheduled_on == today)
+                          .order_by(WorkerFee.state != 'assigned', WorkerFee.id))
+        result['jobs'] = [fee_summary(*row) for row in rows]
+    return result
 
 
 @router.get('')

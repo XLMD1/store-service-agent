@@ -1,7 +1,32 @@
 # 门店助手 · 设计资源与页面规范（AI阅读版）
 
-版本：V1.51 · 整理日期：2026-11-25 · 视觉基准：C / 沉稳专业型。
+版本：V1.57 · 整理日期：2026-12-12 · 工作台采用 B 版，其余页面沿用 C 方向。
 [HTML可视化版](design-resources.html)使用相同的页面编号、路径和实现状态。
+
+### home / task-center · 工作台 B 版与任务中心（V1.57，已接入本地应用）
+
+新建任务弹窗最大宽度 760px，每次打开居中，按住标题栏拖动。窄屏设置另起一行。2026-12-12 在 Edge 1440、390、320 像素宽度验证设置和关闭不重叠、鼠标拖动到边缘、关闭与重开居中。实体触屏待验。
+
+[工作台](http://127.0.0.1:8002/#home)按登录身份显示。老板使用经营报表和全店待审核工费，师傅使用本人安排与工费。库存和售后待办按本人任务统计。最近任务跨月显示最新 5 条，新建任务使用弹窗。
+
+[任务中心](http://127.0.0.1:8002/#task-center)支持库存和售后分类、状态筛选和按月或按日查看。待处理跨月汇总。手机默认收起日历。2026-12-12 独立库验证 6 条库存待办、首页 5 条、月切换、返回今天和新建弹窗。
+任务中心 [电脑](qa/workbench-live/center-1440.jpg) · [手机](qa/workbench-live/center-390.jpg) / 新建任务 [电脑](qa/workbench-live/dialog-1440.jpg) · [手机](qa/workbench-live/dialog-390.jpg)
+
+2026-12-12 在独立测试库用 Edge 核对 1440、390、320 像素布局、7/30 天趋势、新建任务定位和师傅待申报筛选。截图使用测试数据，实体手机及门店安装版待验。
+老板 [电脑](qa/workbench-live/owner-1440.jpg) · [手机](qa/workbench-live/owner-390.jpg) / 师傅 [电脑](qa/workbench-live/worker-1440.jpg) · [手机](qa/workbench-live/worker-390.jpg)
+
+### home · B 版原型存档（V1.54）
+
+[交互样板](../../prototypes/frontend/workbench-b.html)仅使用样例数据，未接入正式工作台。老板看经营变化与待办，师傅看本人工作进度与工费。身份切换仅供预览。
+
+2026-12-12 使用 Edge 核对两种身份在 1440、390、320 像素宽度下无横向溢出，验证趋势周期切换与主操作弹窗。实体手机待验。
+老板 [电脑](qa/workbench-b/owner-1440.jpg) · [手机](qa/workbench-b/owner-390.jpg) / 师傅 [电脑](qa/workbench-b/worker-1440.jpg) · [手机](qa/workbench-b/worker-390.jpg)
+
+## 经营报表 · V1.53
+
+经营分析区提供「AI 解读本期」、提问、查看全部统计依据和清空追问。展示回答来源、时间、范围和建议。已核对[电脑端](qa/business-report/analysis-1440.jpg)与[手机端](qa/business-report/analysis-390.jpg)样例，模型不可用时保留本地查询。
+
+页面编号 `business-report`。仅老板可见。日期筛选、当前库存与待付、本期指标与上期对比、库存趋势、型号排名、师傅工作量和页内明细已在本机样例验证。见[电脑截图](qa/business-report/report-1440.jpg)、[手机截图](qa/business-report/report-390.jpg)及[核对记录](qa/business-report/README.md)。未验收实体手机。
 
 ## 维修经验案例 · V1.51
 
