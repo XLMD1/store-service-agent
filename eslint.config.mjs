@@ -1,5 +1,8 @@
 // The application uses ordered classic scripts with shared globals, not modules.
 const shared = [
+  'taskCenterPage', 'agentMonthChange', 'businessReportPage', 'ticketsPage',
+  'ticketLink', 'ticketDevice', 'ticketLabels', 'feeMoney', 'feeDetailLink',
+  'feeStatuses', 'reportFields', 'bindFeeItems', 'reportPayload',
   '$', 'esc', 'icon', 'state', 'renderVersion', 'canOpen', 'stamp', 'localTime',
   'notify', 'api', 'field', 'check', 'options', 'select', 'metrics', 'shell',
   'loginPage', 'reservationRow', 'openingParams', 'receiptPanel', 'openingPage',
@@ -19,6 +22,7 @@ const shared = [
   'sourcesPage','sourcePage','sourceDraftReviewPage','archiveSearchPage','archiveHistoryPage','renderArchiveControls','agentHomePage','agentTaskPage','agentTaskRows','bindAgentDeletes','agentSettingsPage','ServiceMockStore', 'servicePendingItems', 'resetServiceMock', 'loadCatalog', 'render',
 ];
 const browser = [
+  'DOMMatrix', 'Option',
   'window', 'document', 'location', 'navigator', 'history', 'fetch', 'Headers',
   'Request', 'Response', 'FormData', 'URL', 'URLSearchParams', 'AbortController',
   'MutationObserver', 'FileReader', 'Event', 'CustomEvent', 'HTMLElement', 'HTMLSelectElement',

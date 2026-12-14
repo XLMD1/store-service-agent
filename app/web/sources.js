@@ -235,7 +235,7 @@ async function sourcePage(params){
   const draftPage='#source?id='+encodeURIComponent(row.id)+'&amp;offset=';
   shell('来源原件',photo?'售后来源照片':'售后来源文字',`<div class="grid opening-grid">
     <section class="panel">${sourceMaterial(row)}</section>
-    <div class="grid"><section class="panel"><h2>该来源的草稿</h2>
+    <div class="grid"><section class="panel"><h2>该来源的草稿</h2><p>历史资料仅归档。需要派工时，在客户档案中展开对应记录创建工单。</p><a href="#service-search">客户管理</a>
       ${drafts?entries||'<p class="muted">这一页没有草稿。</p>':'<p class="state warning" role="status">草稿列表暂时无法读取。</p>'}
       <div class="actions">
         ${canWrite&&!row.extracted_count?`<button class="primary" id="extract-service-drafts" type="button">${photo?'识别照片生成草稿':'从文字生成草稿'}</button>`:''}

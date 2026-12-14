@@ -1,12 +1,38 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth.models import new_id
 from app.auth.service import now
 from app.db import Base
+
+
+class ServiceCustomerLink(Base):
+    __tablename__ = 'service_customer_links'
+    contact_id: Mapped[str] = mapped_column(ForeignKey('service_contacts.id'), primary_key=True)
+    customer_id: Mapped[str] = mapped_column(ForeignKey('customers.id'), index=True)
+    actor_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Ticket(Base):
+    __tablename__ = 'service_tickets'
+    __table_args__ = (UniqueConstraint('actor_id', 'request_id'), Index('ix_ticket_created', 'created_at'))
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    record_id: Mapped[str] = mapped_column(ForeignKey('service_records.id'), unique=True)
+    actor_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    request_id: Mapped[str] = mapped_column(String(36))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    state: Mapped[str] = mapped_column(String(20))
+    kind: Mapped[str] = mapped_column(String(20), server_default="repair")
+    device: Mapped[str | None] = mapped_column(String(100))
+    due: Mapped[date | None]
+    callback: Mapped[date | None]
+    current_work: Mapped[str | None] = mapped_column(ForeignKey('work_orders.id'))
+    events: Mapped[list] = mapped_column(JSONB)
 
 
 class ServiceRecordDraft(Base):

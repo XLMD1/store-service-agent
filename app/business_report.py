@@ -1,5 +1,5 @@
 """Owner-only local reporting. All comparisons use the same database snapshot."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from math import ceil
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -12,7 +12,7 @@ from app.auth.router import current_user, database
 from app.auth.service import identity, now
 from app.catalog.models import ProductModel, Warehouse
 from app.inventory.models import InventoryAccount as Account, InventoryDocument as Document
-from app.service_records.models import ServiceRecord
+from app.service_records.models import ServiceRecord, Ticket
 from app.work_fees.models import WorkerFee as Fee, WorkOrder
 
 router = APIRouter()
@@ -159,7 +159,15 @@ def breakdown(db, start, end):
         if not incoming and row.quantity:
             model = models.setdefault(row.model_id, {'id': row.model_id, 'name': row.model, 'quantity': 0})
             model['quantity'] += row.quantity
-    return {'stock': stock, 'records': records, 'balances': balances, 'trend': trend,
+    tickets = {'received': 0, 'dispatches': 0, 'completed': 0}
+    for created, events in db.execute(select(Ticket.created_at, Ticket.events).join(
+            ServiceRecord, ServiceRecord.id == Ticket.record_id).where(ServiceRecord.voided.is_(False))):
+        tickets['received'] += start <= created.astimezone(ZONE).date() <= end
+        for event in events:
+            if start <= datetime.fromisoformat(event['at']).astimezone(ZONE).date() <= end:
+                tickets['dispatches'] += event['action'] == 'scheduled'
+                tickets['completed'] += event['action'] == 'done'
+    return {'tickets': tickets, 'stock': stock, 'records': records, 'balances': balances, 'trend': trend,
             'fees': [row for row in rows if row.worked or row.settled],
             'outstanding': [row for row in rows if row.state == 'payable'],
             'workers': sorted(workers.values(), key=lambda r: (-r['jobs'], r['name'])),

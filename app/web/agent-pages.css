@@ -96,6 +96,10 @@
 .daily-row span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .daily-row b,.daily-row small { margin-left: auto; white-space: nowrap; }
 .board .shortcut-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+#shortcut-toggle { color: var(--primary); background: transparent; font-size: 14px; gap: 8px; }
+#shortcut-toggle:hover { background: var(--primary-soft); }
+#shortcut-toggle::after { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+#shortcut-toggle[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg); }
 .board .shortcut-grid a { align-items: center; justify-content: center; padding: 6px 0; text-align: center; font-size: 14px; border: 0; }
 .daily-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .daily-head h2 { margin: 0; }

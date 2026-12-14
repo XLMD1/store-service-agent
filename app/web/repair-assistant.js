@@ -7,9 +7,12 @@ async function repairAssistantPage(){
   if(!hasPermission('repair.answer'))throw new Error('当前账号暂无法使用维修辅助。');
   const route=location.hash;
   const {models}=await api('/knowledge/search/models');
+  const ticketId=new URLSearchParams(route.split('?')[1]).get('ticket');
+  const ticket=ticketId?(await api('/tickets')).items.find(t=>t.id===ticketId&&!t.voided):null;
   if(route!==location.hash)return;
   shell('维修辅助','查故障含义，结合现场情况继续追问',`<div class="grid service-compare">
     <section class="panel"><form id="repair-ask" class="fields">
+      ${ticket?`<a href="${ticketLink(ticket.id)}">‹ 返回工单</a><small>请核对设备型号和现象，查询时不附带客户资料。工单型号 · ${esc(ticket.fields.model||'待确认')}</small>`:''}
       <label class="field"><span>完整型号</span><select name="model"><option value="">型号待确认</option>
         ${models.map(model=>`<option value="${esc(model)}">${esc(model)}</option>`).join('')}
       </select></label>
@@ -27,6 +30,12 @@ async function repairAssistantPage(){
       <button type="button" data-feedback-more hidden>加载更多</button></div>
   </details>`:''}`,'',true);
   const form=$('#repair-ask'), result=$('[data-repair-result]');
+  if(ticket){
+    const {model,error_code,problem}=ticket.fields;
+    if(models.includes(model))form.elements.model.value=model;
+    form.elements.problem.value=/^[EF]\d{1,3}$/i.test(error_code)?error_code:
+      [...new Set(problem?.match(/壁挂炉|热水器|不热|漏水|噪音|无法启动|不点火|异响|报错|停机/g))].join(' ');
+  }
   result.addEventListener('click',openManualPreview);
   const review=$('#repair-feedback-review');
   if(review)bindRepairFeedbackReview(review);

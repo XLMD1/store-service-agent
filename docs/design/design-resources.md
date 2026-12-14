@@ -1,6 +1,46 @@
 # 门店助手 · 设计资源与页面规范（AI阅读版）
 
-版本：V1.57 · 整理日期：2026-12-12 · 工作台采用 B 版，其余页面沿用 C 方向。
+版本：V1.64 · 整理日期：2026-12-14 · 工作台采用 B 版，其余页面沿用 C 方向。
+
+### M7 · home / tickets / task-center / service-search / work-fees / business-report / knowledge
+
+[工作台](http://127.0.0.1:8002/#home) · [工作工单](http://127.0.0.1:8002/#tickets) · [客户管理](http://127.0.0.1:8002/#service-search)
+
+M7-02 · tickets?new=1 安装与维修分表已接入 8002，四种屏宽验证切换、保留客户及提交隔离通过。[安装1440](qa/m7-kind/owner-install-1440.jpg) · [安装390](qa/m7-kind/owner-install-390.jpg) · [维修1440](qa/m7-kind/owner-repair-1440.jpg) · [维修390](qa/m7-kind/owner-repair-390.jpg)。2026-12-14 使用隔离库样例与模拟模型，在 Edge 1440、1024、390、320 像素核对老板和师傅视图、建单派工、联合反馈、任务中心及报表。M7-01 和 M7-05 另用 Windows OCR 合成照片核对建单、关联和刷新。独立验证 3 条真实模型样例，真机与门店升级待验。[照片建单1440](qa/m7-next/owner-photo-1440.jpg) · [照片建单390](qa/m7-next/owner-photo-390.jpg) · [关联客户1440](qa/m7-next/owner-linked-1440.jpg) · [关联客户390](qa/m7-next/owner-linked-390.jpg)
+
+老板 · [派工1440](qa/m7/owner-assign-1440.jpg) · [派工390](qa/m7/owner-assign-390.jpg) · [经营报表1440](qa/m7/owner-business-report-1440.jpg) · [经营报表390](qa/m7/owner-business-report-390.jpg) · [日历1440](qa/m7/owner-calendar-1440.jpg) · [日历390](qa/m7/owner-calendar-390.jpg) · [详情1440](qa/m7/owner-detail-1440.jpg) · [详情390](qa/m7/owner-detail-390.jpg) · [工作台1440](qa/m7/owner-home-1440.jpg) · [工作台390](qa/m7/owner-home-390.jpg) · [建单1440](qa/m7-kind/owner-repair-1440.jpg) · [建单390](qa/m7-kind/owner-repair-390.jpg) · [知识库1440](qa/m7/owner-knowledge-1440.jpg) · [知识库390](qa/m7/owner-knowledge-390.jpg) · [工单1440](qa/m7/owner-list-1440.jpg) · [工单390](qa/m7/owner-list-390.jpg) · [手工草稿1440](qa/m7/owner-pending-1440.jpg) · [手工草稿390](qa/m7/owner-pending-390.jpg) · [客户管理1440](qa/m7/owner-service-search-1440.jpg) · [客户管理390](qa/m7/owner-service-search-390.jpg) · [任务中心1440](qa/m7/owner-task-center-1440.jpg) · [任务中心390](qa/m7/owner-task-center-390.jpg) · [工费1440](qa/m7/owner-work-fees-1440.jpg) · [工费390](qa/m7/owner-work-fees-390.jpg)
+
+师傅 · [日历1440](qa/m7/worker-calendar-1440.jpg) · [日历390](qa/m7/worker-calendar-390.jpg) · [详情1440](qa/m7/worker-detail-1440.jpg) · [详情390](qa/m7/worker-detail-390.jpg) · [完工反馈1440](qa/m7/worker-feedback-1440.jpg) · [完工反馈390](qa/m7/worker-feedback-390.jpg) · [工作台1440](qa/m7/worker-home-1440.jpg) · [工作台390](qa/m7/worker-home-390.jpg) · [知识库1440](qa/m7/worker-knowledge-1440.jpg) · [知识库390](qa/m7/owner-knowledge-390.jpg) · [工单1440](qa/m7/worker-list-1440.jpg) · [工单390](qa/m7/worker-list-390.jpg) · [客户管理1440](qa/m7/worker-service-search-1440.jpg) · [客户管理390](qa/m7/worker-service-search-390.jpg) · [任务中心1440](qa/m7/worker-task-center-1440.jpg) · [任务中心390](qa/m7/owner-task-center-390.jpg) · [工费1440](qa/m7/worker-work-fees-1440.jpg) · [工费390](qa/m7/worker-work-fees-390.jpg)
+
+### tickets · 工单与报修布局（V1.61，已接入本机）
+
+[售后工单](http://127.0.0.1:8002/#tickets) · [新建报修](http://127.0.0.1:8002/#tickets?new=1)
+
+桌面按列展示工单，报修页左侧保留客户原话与 AI 整理，右侧分组核对信息并提交。窄屏按顺序展示。2026-12-12 本机 Edge 使用样例在 1440、1024、390、320 像素检查双角色列表、日历、老板建单派工及维修辅助跳转，无横向溢出。实体手机待验。
+
+[工单1440](qa/ticket-layout/list-1440.jpg) · [工单390](qa/ticket-layout/list-390.jpg) · [日历1440](qa/ticket-layout/calendar-1440.jpg) · [日历390](qa/ticket-layout/calendar-390.jpg) · [报修1440](qa/ticket-layout/intake-1440.jpg) · [报修390](qa/ticket-layout/intake-390.jpg) · [派工1440](qa/m6-tickets/assign-1440.jpg) · [派工390](qa/m6-tickets/assign-390.jpg) · [详情1440](qa/ticket-layout/detail-1440.jpg) · [详情390](qa/m6-tickets/detail-390.jpg)
+
+### home · 常用操作（V1.60，已接入本地应用）
+
+[工作台](http://127.0.0.1:8002/#home) · 常用操作默认显示六项，右上角展开后在同一三列网格中接续排列，不再嵌套折叠卡片。2026-12-12 本机 Edge 在 1440、390、320 像素宽度核对老板及师傅账号的展开、收起、列对齐与横向溢出。实体手机待验。
+
+[电脑收起](qa/home-shortcuts/closed-1440.jpg) · [电脑展开](qa/home-shortcuts/open-1440.jpg) · [手机收起](qa/home-shortcuts/closed-390.jpg) · [手机展开](qa/home-shortcuts/open-390.jpg)
+
+### M6-02～07 · 售后工单（tickets）与维修辅助（repair-assistant）
+
+[售后工单](http://127.0.0.1:8002/#tickets) · [新建报修](http://127.0.0.1:8002/#tickets?new=1) · [维修辅助](http://127.0.0.1:8002/#repair-assistant)
+
+2026-12-12 已接入本机 8002。按 C 方向展示状态计数、预约日历、地址与设备历史。老板确认报修、派工、完工及回访，师傅回填结果，按人查看本人费用。工单只向维修辅助传递编号，核对后再查说明书。
+
+隔离库 Edge 1440、390、320 像素验证双角色列表、日历、建单派工、详情及故障码带入，无横向溢出。样例截图使用模拟模型，实体手机及门店试用待验。
+
+[列表390](qa/m6-tickets/list-390.jpg) · [列表1440](qa/m6-tickets/list-1440.jpg) · [日历390](qa/m6-tickets/calendar-390.jpg) · [日历1440](qa/m6-tickets/calendar-1440.jpg) · [报修390](qa/m6-tickets/intake-390.jpg) · [报修1440](qa/m6-tickets/intake-1440.jpg) · [派工390](qa/m6-tickets/assign-390.jpg) · [派工1440](qa/m6-tickets/assign-1440.jpg) · [详情390](qa/m6-tickets/detail-390.jpg) · [详情1440](qa/m6-tickets/detail-1440.jpg)
+
+### service-search / service-detail · M6-01 客户档案
+
+[客户档案](http://127.0.0.1:8002/#service-search)沿用原路由，默认按服务地址展示最近归档；筛选后显示最新匹配记录，进入历史仍可浏览同址其他记录。维修日期只查精确到日且已核对的字段，关联师傅按已有工作单筛选。
+
+2026-12-12 独立测试库 Edge 1440、390、320 像素验证老板和师傅的同号多址、故障码查询、进入历史、返回保留条件、重置与横向布局。实体手机待验。样例截图 [电脑列表](qa/m6-archive/directory-1440.jpg) · [手机列表](qa/m6-archive/directory-390.jpg) · [电脑历史](qa/m6-archive/history-1440.jpg) · [手机历史](qa/m6-archive/history-390.jpg)
 [HTML可视化版](design-resources.html)使用相同的页面编号、路径和实现状态。
 
 ### home / task-center · 工作台 B 版与任务中心（V1.57，已接入本地应用）

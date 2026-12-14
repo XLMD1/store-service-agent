@@ -67,7 +67,7 @@ test('演示电脑侧栏复用正式版分区，保留演示专属入口并展�
     w.eval(scripts+`\nstate.user={username:'样例',permissions:['inventory.read','repair.query']};shell('资料与设置','','');`);
     const sidebar=w.document.querySelector('.desktop-sidebar.sidebar-organized');
     assert.ok(sidebar);
-    assert.ok(sidebar.querySelector('[data-sidebar-group=daily] a[href="#repair-assistant"]'));
+    assert.ok(sidebar.querySelector('[data-sidebar-group=service] a[href="#repair-assistant"]'));
     assert.ok(sidebar.querySelector('[data-sidebar-group=reports] a[href="#statistics"]'));
     assert.ok(sidebar.querySelector('[data-sidebar-group=setup][open] a[href="#settings"][aria-current=page]'));
     assert.equal(sidebar.querySelector('a[href="#work-fees"], a[href="#catalog"]'),null);

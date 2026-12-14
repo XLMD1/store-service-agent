@@ -1,0 +1,107 @@
+.tickets,.tickets .grid,.tickets .panel,#intake{min-width:0;overflow-wrap:anywhere}
+.tickets .grid{align-content:start}
+.ticket-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center;margin-bottom:12px}
+.ticket-week button{display:grid;gap:4px;padding:8px 2px;min-width:0}
+.tickets [aria-pressed=true]{background:var(--primary);color:white}
+.store-shell .top a.ticket-new{background:var(--primary);color:#fff;white-space:nowrap;flex-shrink:0}
+.store-shell .top a.ticket-new:hover{background:var(--primary-hover);color:#fff}
+.ticket-line{display:flex;justify-content:space-between;align-items:center;gap:12px;text-decoration:none;color:inherit}
+.ticket-line,.ticket-event{border-top:1px solid #d8e1eb;padding:14px 0}
+.ticket-line h3,.ticket-line p,.ticket-event p{margin:4px 0}
+.ticket-line:hover{text-decoration:underline}
+.ticket-line>:last-child{flex-shrink:0;max-width:42%}
+.tickets small,.tickets .muted{color:var(--muted,#526780)}
+.tickets button small{color:inherit}
+.ticket-week button{font-size:14px;min-height:56px}
+.tickets .actions,.tickets .grid.two,#action-fields:not(:empty){margin:12px 0}
+#action-fields:not(:empty){display:grid;gap:10px}
+#action-fields fieldset{min-width:0;border:1px solid #d8e1eb;border-radius:10px}
+
+/* 报修录入 */
+.store-shell .top:has(+ #main :is(#intake,.ticket-counts)){padding-block:18px}
+.store-shell .top:has(+ #main :is(#intake,.ticket-counts)) h1{font-size:26px}
+.store-shell .top:has(+ #main .ticket-counts) .bar>div{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.store-shell .top:has(+ #main .ticket-counts) .page-back{margin:0}
+#intake{display:grid;width:100%;grid-template-columns:minmax(270px,1fr) minmax(0,2.15fr);align-items:start;gap:20px}
+#intake .panel{margin:0;min-width:0;padding:22px}
+#intake h2{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:0;font-size:18px}
+#intake h2 .icon{color:var(--primary)}
+#intake small,.ticket-summary small{font-size:13px;font-weight:400;color:var(--muted);line-height:1.65}
+.ticket-source{display:grid;gap:15px}
+.ticket-source textarea{line-height:1.7;min-height:220px}
+#suggest,#find-contact{background:var(--primary-soft);border-color:transparent;color:var(--primary)}
+#suggest:hover,#find-contact:hover{border-color:currentColor}
+#draft-info,#choices p{margin:0}
+#draft-info:empty,#choices:empty{display:none}
+.ticket-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px}
+.ticket-group> :is(h2,.ticket-address,#choices,.ticket-problem){grid-column:1/-1}
+.ticket-address{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px}
+.ticket-group+.ticket-group,.ticket-submit{margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}
+#choices{display:grid;gap:8px;color:var(--primary);font-size:14px}
+#choices button{white-space:normal;overflow-wrap:anywhere}
+#intake :is(input:not([type=checkbox]),button){min-height:42px;padding-block:8px}
+#intake .field{min-width:0}
+#intake .field[hidden]{display:none}
+.ticket-submit,.ticket-summary{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.ticket-submit .primary{padding-inline:24px}
+
+/* 工单查询 */
+.ticket-counts,.ticket-tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ticket-counts{border-bottom:1px solid var(--line);padding-bottom:12px}
+.ticket-counts button{gap:7px;min-height:38px;padding:6px 10px;border:0;font-size:14px;color:var(--muted)}
+.ticket-counts strong{font-variant-numeric:tabular-nums}
+.ticket-counts button:is(:hover,[aria-pressed=true]){background:var(--primary-soft);color:var(--primary)}
+.ticket-tools{gap:12px;align-items:end;margin:18px 0 22px}
+.ticket-tools label:first-child{flex:1 1 260px;min-width:0}
+.ticket-tools a{align-self:end;line-height:44px;font-size:14px}
+.ticket-summary{margin-bottom:12px;font-size:14px}
+.ticket-columns{display:grid;grid-template-columns:1.4fr 1.8fr .85fr 1fr .8fr .9fr;gap:14px;align-items:center;padding:12px;font-size:14px}
+div.ticket-columns{background:var(--page);color:var(--muted);font-size:13px}
+a.ticket-columns{padding-block:17px}
+a.ticket-columns:hover{background:var(--primary-soft);text-decoration:none}
+a.ticket-columns>:last-child{max-width:none;color:var(--muted)}
+.ticket-columns small,.ticket-columns em{display:block;margin-top:5px;font-size:13px}
+.ticket-columns em{color:var(--warning);font-style:normal}
+.ticket-state{justify-self:start;padding:4px 9px;border-radius:6px;background:var(--primary-soft);color:var(--primary);font-weight:600}
+.ticket-state:is([data-phase=new],[data-phase=parts]){color:#92500b;background:#fff4df}
+.ticket-state[data-phase=done]{color:#096658;background:#e6f6f0}
+.ticket-empty{text-align:center;padding:42px 0;color:var(--muted)}
+@media(min-width:961px){
+  .ticket-source{position:sticky;top:16px}
+  .ticket-problem textarea{height:76px}
+  .ticket-group+.ticket-group,.ticket-submit{margin-top:16px;padding-top:14px}
+}
+@media(min-width:761px) and (max-width:1140px){
+  .ticket-columns{grid-template-columns:1.3fr 1.5fr .9fr 90px 64px 90px;gap:8px;padding-inline:6px;font-size:13px}
+  .ticket-state{padding-inline:5px}
+}
+@media(max-width:960px){
+  #intake{grid-template-columns:minmax(0,1fr)}
+  .ticket-source textarea{min-height:96px;height:110px}
+}
+@media(max-width:760px){
+  div.ticket-columns{display:none}
+  a.ticket-columns{grid-template-columns:minmax(0,1fr) auto;gap:9px;padding-inline:0}
+  .ticket-columns>:is(time,:nth-child(3)){font-size:13px}
+  .ticket-columns time:before{content:"报修 "}
+  .ticket-columns .ticket-appointment:not(:empty){text-align:right}
+  .ticket-state{grid-column:2;grid-row:1;justify-self:end}
+  .ticket-appointment{grid-column:2;grid-row:2}
+  .ticket-columns time{text-align:right}
+  .ticket-worker:before{content:"师傅 · "}
+  .ticket-tools label:first-child{flex-basis:100%}
+  .ticket-counts{gap:4px}
+  .ticket-counts button{font-size:13px;padding-inline:7px}
+}
+@media(max-width:560px){
+  #intake .panel{padding:16px}
+  .ticket-group,.ticket-address{grid-template-columns:minmax(0,1fr)}
+  .ticket-submit .primary{width:100%}
+  .ticket-week button{padding:3px 0}
+  .ticket-tools label{width:100%}
+  .ticket-tools{gap:8px}
+}
+.ticket-photo{min-width:0;border-top:1px solid var(--border,#d8e1eb);padding-top:12px}
+.ticket-photo summary{color:var(--primary);cursor:pointer;font-weight:600}
+.ticket-photo input,.ticket-photo button{width:100%;min-width:0;margin-top:8px}
+#stock-link select{max-width:100%;width:100%}

@@ -3,6 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 
+from app.agent.models import AgentTaskItem
 from app.auth.router import check_write, current_user, database
 from app.auth.service import identity
 from app.operations.models import Draft, Operation
@@ -19,10 +20,13 @@ def create_draft(payload: DraftCreate, user=Depends(current_user), db=Depends(da
 
 
 @router.get('/drafts')
-def pending_drafts(user=Depends(current_user), db=Depends(database, scope='function')):
+def pending_drafts(manual_only: bool = False, user=Depends(current_user), db=Depends(database, scope='function')):
     permissions = identity(db, user)['permissions']
     kinds = [kind for kind, permission in PERMISSIONS.items() if permission in permissions]
-    rows = db.scalars(select(Draft).where(Draft.created_by == user.id, Draft.kind.in_(kinds),
+    query = select(Draft)
+    if manual_only:
+        query = query.where(~select(AgentTaskItem.id).where(AgentTaskItem.draft_id == Draft.id).exists())
+    rows = db.scalars(query.where(Draft.created_by == user.id, Draft.kind.in_(kinds),
                                          Draft.state.in_(['missing', 'ready'])).order_by(Draft.id))
     return [draft_result(db, row) for row in rows]
 
