@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from app.auth.models import User, UserRole
 from app.auth.router import check_write, current_user, database
 from app.auth.service import ensure_permission, identity, lock_accounts, now
+from app.service_records.models import Ticket
 from app.work_fees.models import FeeEvent, WorkerFee, WorkOrder
 from app.work_fees.schemas import (Approve, Backfill, FeeDecision, FeeState, JobCreate, ReportUpdate, WorkerAdd,
                                    WorkReport)
@@ -77,7 +78,10 @@ def overview(user=Depends(current_user), db=Depends(database, scope='function'))
                                       .where(*conditions, WorkerFee.state == 'payable')) or 0
         rows = db.execute(FEE_ROWS.where(*conditions, WorkOrder.scheduled_on == today)
                           .order_by(WorkerFee.state != 'assigned', WorkerFee.id))
-        result['jobs'] = [fee_summary(*row) for row in rows]
+        tickets = dict(db.execute(select(Ticket.current_work, Ticket.id).join(
+            WorkerFee, WorkerFee.work_id == Ticket.current_work).where(WorkerFee.worker_id == scope)).all())
+        result['jobs'] = [fee_summary(*row) | ({'ticket_id': tickets[row[1].id]} if row[1].id in tickets else {})
+                          for row in rows]
     return result
 
 
@@ -183,7 +187,14 @@ def read_fee(fee_id: UUID, user=Depends(current_user), db=Depends(database, scop
     fee, work, name = find_fee(db, fee_id, worker_id=read_scope(db, user))
     events = db.scalars(select(FeeEvent).where(FeeEvent.fee_id == fee.id)
                         .order_by(FeeEvent.occurred_at, FeeEvent.id))
-    return {**fee_summary(fee, work, name), 'events': [event_summary(event) for event in events]}
+    result = {**fee_summary(fee, work, name), 'events': [event_summary(event) for event in events]}
+    if work.service_record_id and fee.worker_id == user.id and not fee.report:
+        ticket = db.scalar(select(Ticket).where(Ticket.record_id == work.service_record_id))
+        if ticket:
+            result['feedback'] = next((e['note'] for e in reversed(ticket.events)
+                                       if e.get('work_id') == work.id and e['actor'] == user.id
+                                       and e['action'] == 'result'), None)
+    return result
 
 
 @router.put('/{fee_id}/report', dependencies=[Depends(check_write)])

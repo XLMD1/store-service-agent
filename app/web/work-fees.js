@@ -52,10 +52,10 @@ function feeItemFields(item={}){
   </div>`;
 }
 
-function reportFields(report){
+function reportFields(report,includeResult=true){
   const items=report?.items||[{}];
   return `${field('实际工作日期','worked_on',report?.worked_on||'','required','date')}
-    ${field('实际情况','result',report?.result||'','required maxlength="2000"')}
+    ${includeResult?field('实际情况','result',report?.result||'','required maxlength="2000"'):''}
     <div><h3>工费明细</h3><div data-fee-items>${items.map(feeItemFields).join('')}</div>
       <button type="button" data-add-fee-item>添加工费项目</button></div>
     ${feeMoneyField('已自行扣过的金额（元，可选）','reported_deduction',
@@ -86,9 +86,9 @@ function bindFeeItems(form){
   refresh();
 }
 
-function reportPayload(form){
+function reportPayload(form,result=form.elements.result.value){
   return {
-    worked_on:form.elements.worked_on.value,result:form.elements.result.value.trim(),
+    worked_on:form.elements.worked_on.value,result:result.trim(),
     reported_deduction_cents:feeCents(form.elements.reported_deduction.value.trim()),
     items:[...form.querySelectorAll('[data-fee-item]')].map(row=>({
       name:row.querySelector('[name=item_name]').value.trim(),
@@ -181,15 +181,7 @@ async function workFeesPage(){
     </form>
     <div id="fee-results" class="section-note" aria-live="polite"></div>
   </section>
-  ${manager?`<section class="panel">
-    <details><summary>安排工作</summary>
-    ${workers.length?`<form id="fee-job-form" class="fields">
-      ${workFields(true)}
-      <fieldset><legend>参加的师傅</legend>
-      ${workers.map(item=>`<label class="check"><input type="checkbox" name="worker_ids" value="${esc(item.id)}">${esc(item.name)}</label>`).join('')}
-      </fieldset>
-      ${check('我已核对安排日期、地点及人员。')}
-      <button class="primary" type="submit">确认安排</button></form>`:'<p>目前没有可安排的师傅账号。</p>'}</details></section>`:''}
+  ${manager?'<a class="button" href="#tickets?new=1">前往工单安排安装或维修</a>':''}
   ${manager&&workers.length?feeBackfillFields(entries):''}
   ${worker?`<section class="panel"><details><summary>补报口头安排的工作</summary>
     <form id="fee-new-report" class="fields">${workFields(false)}${reportFields(null)}
@@ -220,12 +212,6 @@ async function workFeesPage(){
     event.preventDefault();
     load(Object.fromEntries([...new FormData(query)].filter(([,value])=>value)));
   };
-  const job=$('#fee-job-form');
-  bindFeeWrite(job,feePath+'/jobs','POST','request_id',()=>{
-    const ids=new FormData(job).getAll('worker_ids');
-    if(!ids.length)throw new Error('请选择至少一位师傅。');
-    return {work:workPayload(job),worker_ids:ids,confirmed:job.elements.confirmed.checked};
-  },result=>{location.hash=feeDetailLink(result.fees[0].id);});
   const report=$('#fee-new-report');
   if(report){
     bindFeeItems(report);
@@ -388,7 +374,7 @@ async function workFeePage(params){
       ${settlement.returned_cents==null?'':`<p>交回 ${feeMoney(settlement.returned_cents)}</p>`}</div>`:''}
   </section>
   ${editable?`<section class="panel"><h2>填报实际工作</h2><form id="fee-report-edit" class="fields">
-    ${reportFields(row.report)}<button class="primary" type="submit">提交申报</button>
+    ${reportFields(row.report||{result:row.feedback})}<button class="primary" type="submit">提交申报</button>
     </form></section>`:''}
   ${manager?feeDecisionFields(row):''}
   ${manager&&workers.items.length&&!row.work.backfill_from?`<section class="panel"><details><summary>添加同单师傅</summary>

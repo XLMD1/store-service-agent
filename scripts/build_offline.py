@@ -45,6 +45,8 @@ def build(manual, notes):
             ["git", "ls-files", "-z", "app", "migrations"], cwd=ROOT).decode().split("\0")
         for name in filter(None, project_files + ["app/business_report.py", "app/business_analysis.py",
                                                   "app/web/business-report.js", "app/web/business-report.css",
+                                                  "app/service_records/tickets.py", "migrations/versions/0024_service_tickets.py",
+                                                  "migrations/versions/0025_ticket_kind.py", "migrations/versions/0026_customer_links.py", "app/web/tickets.js", "app/web/tickets.css",
                                                   "app/updates.py", "app/web/store.webmanifest", "app/web/assets/store-192.png",
                                                   "app/web/assets/store-512.png", "alembic.ini"]):
             path = Path(name)

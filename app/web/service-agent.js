@@ -1,41 +1,8 @@
 'use strict';
 
 const serviceTaskPath='/service-agent/tasks';
-const serviceTaskIntents={lookup:'查询售后历史',new:'登记新报修',supplement:'补充原档案'};
+const serviceTaskIntents={lookup:'查询售后历史',new:'补录历史档案',supplement:'补充原档案'};
 const serviceTaskHref=id=>'#service-task?id='+encodeURIComponent(id);
-
-async function serviceAgentPage(params){
-  if(!hasPermission('service.read'))throw new Error('当前账号无权使用售后助手。');
-  const route=location.hash,offset=Math.max(0,Number.parseInt(params.get('offset'),10)||0);
-  const data=await api(serviceTaskPath+'?offset='+offset);
-  if(route!==location.hash)return;
-  shell('售后助手','查询历史、整理新报修或补充维修结果',`<section class="panel service-task">
-    <form id="service-task-create" class="fields"><label class="field"><span>要处理的售后事项</span>
-      <textarea name="text" rows="4" required maxlength="10000"
-        placeholder="例如：查 13800000000 上次的售后记录"></textarea></label>
-      <button class="primary">开始整理</button></form>
-  </section><section class="panel"><h2>我的售后任务</h2>
-    ${data.items.map(item=>`<article class="row"><div><h3>${esc(item.text)}</h3>
-      <p>${item.done?'已完成':'待继续'} · ${stamp(item.created_at)}</p></div>
-      <a class="button" href="${serviceTaskHref(item.id)}">查看任务</a></article>`).join('')||'<p class="muted">暂无售后任务。</p>'}
-    <div class="actions">${offset? `<a class="button" href="#service-agent?offset=${Math.max(0,offset-50)}">上一页</a>`:''}
-      ${data.next_offset!=null?`<a class="button" href="#service-agent?offset=${esc(data.next_offset)}">下一页</a>`:''}</div>
-  </section>`,'',true);
-  const form=$('#service-task-create');
-  let request;
-  form.onsubmit=async event=>{
-    event.preventDefault();
-    const text=form.elements.text.value.trim();
-    if(!text)return;
-    if(request?.text!==text)request={request_id:crypto.randomUUID(),text};
-    try{
-      const task=await FormState.freezeWhile(form,()=>api(serviceTaskPath,'POST',request));
-      if(form.isConnected)location.hash=serviceTaskHref(task.id);
-    }catch(error){
-      if(form.isConnected)notify(error.message);
-    }
-  };
-}
 
 function serviceTaskTarget(task){
   if(!task.record)return '';
@@ -52,7 +19,7 @@ function serviceTaskTarget(task){
 function serviceTaskPreview(task){
   const preview=task.preview;
   if(!preview)return '';
-  return `<section class="panel"><h2>${task.intent==='new'?'新报修草稿':'维修结果补充预览'}</h2>
+  return `<section class="panel"><h2>${task.intent==='new'?'历史档案草稿':'维修结果补充预览'}</h2>
     ${preview.contact?`<p>${esc(serviceContactTitle(preview.contact))} · ${esc(serviceContactLine(preview.contact))}</p>`:''}
     ${task.intent==='supplement'?`<p>关联档案 ${esc(task.record_id)} · 第 ${esc(preview.record_version)} 版</p>`:''}
     <p class="service-source">${esc(preview.content)}</p>
@@ -76,7 +43,8 @@ async function serviceTaskPage(params){
     &&(task.intent==='supplement'&&task.record?.status==='active'&&hasPermission('service.confirm')
       ||task.intent==='new'&&(!task.lookup||task.contact_id));
   shell('售后任务',esc(serviceTaskIntents[task.intent]||'请核对任务类型'),`<section class="panel"><h2>提交内容</h2>
-    <p class="service-source">${esc(task.text)}</p>${editable?`<form id="service-task-edit" class="fields">
+    <p class="service-source">${esc(task.text)}</p>
+    ${editable&&hasPermission('work_fee.manage')?'<button id="to-ticket">带入新工单</button><p>此处仅整理档案，需派工请转到工单办理。</p>':''}${editable?`<form id="service-task-edit" class="fields">
       <label class="field"><span>要办理的事项</span><select name="intent" required>
         <option value="">请选择</option>${Object.entries(serviceTaskIntents).map(([value,name])=>
           `<option value="${value}" ${task.intent===value?'selected':''}>${name}</option>`).join('')}</select></label>
@@ -110,6 +78,9 @@ async function serviceTaskPage(params){
   `,'',true);
   const main=$('#main');
   let dirty=false;
+  if($('#to-ticket'))$('#to-ticket').onclick=()=>{
+    if(task.text.length>2000){notify('内容超过 2000 字，请在新工单中填写核实后的原话。');return;}
+    state.serviceWorkbenchText=task.text;location.hash='tickets?new=1&from=task';};
   const act=async(action,payload)=>{
     if(dirty&&action!=='configure'){notify('先保存上方修改，再选择候选或预览。');return;}
     try{

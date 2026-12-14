@@ -26,16 +26,26 @@ const archiveCellLabel=label=>`<small class="archive-cell-label" aria-hidden="tr
 async function archiveSearchPage(){
   if(!hasPermission('service.read'))throw new Error('当前账号无权查询售后档案。');
   const saved=state.serviceArchiveQuery;
-  shell('售后档案','查询客户地址及维修历史',`<section class="panel">
+  const filters=saved?.query||{};
+  const manager=hasPermission('work_fee.manage');
+  shell('客户管理','按服务地址查看售后与维修历史',`<section class="panel">
     <form id="service-history-search" class="fields archive-query">
-      ${field('手机号或地址','q',saved?.query||'','required maxlength="500" placeholder="输入完整手机号或地址关键词"')}
-      <button class="primary" type="submit">查询档案</button>
+      ${field('姓名、电话或后四位、地址、型号、故障码、问题','q',filters.q||'','maxlength="500" placeholder="例如 阳光小区、1234、E3"')}
+      <div class="actions"><button class="primary" type="submit">查询档案</button><button type="button" id="directory-clear">重置</button></div>
+      <details class="directory-filters" ${filters.repair_date||filters.worker_name||filters.mine?'open':''}>
+        <summary>按维修日期或师傅筛选</summary>
+        <div class="grid two">${field('维修日期（仅精确到日）','repair_date',filters.repair_date||'','','date')}
+          ${manager?field('已关联师傅账号','worker_name',filters.worker_name||'','maxlength="100" placeholder="填写完整账号"'):
+            hasPermission('work_fee.report')?`<label class="check"><input type="checkbox" name="mine" ${filters.mine?'checked':''}>仅看关联我的工作</label>`:''}
+        </div>
+      </details>
     </form>
-    <div class="query-links"><a href="#sources">售后来源</a><a href="#service-agent">售后助手</a></div>
+    <div class="query-links">${manager?'<a href="#tickets?new=1">新建工单</a>':''}<a href="#sources">售后来源</a>${hasPermission('reservation.confirm')?'<a href="#customers">库存客户登记</a>':''}<a href="#task-center?kind=service">历史整理任务</a></div>
   </section><section class="panel" aria-labelledby="service-history-results-title">
     <div class="archive-results-heading"><h2 id="service-history-results-title" tabindex="-1">查询结果</h2>
       <p id="service-history-status" class="muted" role="status"></p></div>
-    <div id="service-history-results"><p class="state">输入手机号或地址后，可选择对应的服务地址查看历史。</p></div>
+    <div id="service-history-results"></div>
+    <div id="stock-contacts"></div>
   </section>`);
   const form=$('#service-history-search'), results=$('#service-history-results');
   const status=$('#service-history-status');
@@ -43,19 +53,33 @@ async function archiveSearchPage(){
     status.textContent='正在查询…';
     results.replaceChildren();
     try{
-      const rows=await FormState.freezeWhile(form,()=>api('/service-records/search','POST',{q:query,offset}));
+      const rows=await FormState.freezeWhile(form,()=>api('/service-records/directory','POST',{...query,offset}));
       if(!form.isConnected)return;
       state.serviceArchiveQuery={query,offset};
+      const stock=$('#stock-contacts');
+      stock.replaceChildren();
+      if(query.q&&hasPermission('reservation.confirm')&&!query.worker_name&&!query.repair_date&&!query.mine){
+        api('/catalog/customers').then(customers=>{
+          if(state.serviceArchiveQuery.query!==query||!stock.isConnected)return;
+          const matches=customers.filter(x=>[x.display_name,x.phone,x.address].some(v=>v?.includes(query.q.trim())));
+          if(matches.length)stock.innerHTML='<h3>库存客户候选 · 请核对身份</h3>'+matches.map(x=>
+            `<p>${esc(x.display_name)} · ${esc(x.phone)} · ${esc(x.address)}</p>`).join('');
+        }).catch(()=>{if(state.serviceArchiveQuery.query===query)stock.textContent='库存客户暂未加载。';});
+      }
+      $('#service-history-results-title').textContent=Object.keys(query).length?'匹配的客户与地址':'最近归档';
       status.textContent=rows.items.length?`本页 ${rows.items.length} 个服务地址`:'';
       if(rows.items.length){
-        results.innerHTML=archiveTable('客户与服务地址',['客户','服务地址','手机号','操作'],rows.items.map(row=>`<tr role="row">
-          <th scope="row" role="rowheader" class="archive-wide">${esc(serviceContactTitle(row))}</th>
+        results.innerHTML=archiveTable('客户与服务地址',['客户 / 电话','服务地址','最近匹配记录','归档时间','操作'],rows.items.map(row=>`<tr role="row">
+          <th scope="row" role="rowheader" class="archive-wide">${esc(serviceContactTitle(row))}<small class="directory-note">${esc(row.phone||'手机号未知')}</small></th>
           <td role="cell" class="archive-wide" id="archive-address-${esc(row.id)}">${archiveCellLabel('服务地址')}${esc(row.address||'地址未知')}</td>
-          <td role="cell">${archiveCellLabel('手机号')}${esc(row.phone||'手机号未知')}</td>
+          <td role="cell" class="archive-wide">${row.voided?'<span class="badge warning">已作废</span>':''}
+            ${esc(row.summary.problem?.slice(0,70))}${row.summary.problem?.length>70?'…':''}
+            <small class="directory-note">${esc([row.summary.model,row.summary.error_code,row.summary.uncertain_fields?.length?'有待核对字段':''].filter(Boolean).join(' · '))}</small></td>
+          <td role="cell">${archiveCellLabel('归档时间')}${stamp(row.archived_at)}</td>
           <td role="cell" class="archive-row-action"><a class="button" href="${serviceHistoryLink(row.id)}"
             aria-describedby="archive-address-${esc(row.id)}">查看历史</a></td>
         </tr>`).join(''));
-      }else results.innerHTML='<p class="state" role="status">当前已归档范围内未找到。可以换一个地址关键词再查。</p>';
+      }else results.innerHTML='<p class="state" role="status">暂无符合条件的档案。可重置筛选。</p>';
       if(offset||rows.next_offset!=null)results.insertAdjacentHTML('beforeend',`<div class="archive-pagination">
         ${offset?'<button type="button" data-history-previous>上一页</button>':''}
         ${rows.next_offset!=null?'<button type="button" data-history-next>下一页</button>':''}</div>`);
@@ -69,17 +93,65 @@ async function archiveSearchPage(){
   }
   form.onsubmit=event=>{
     event.preventDefault();
-    const query=form.elements.q.value.trim();
-    if(query)search(query);
-    else status.textContent='请输入手机号或地址。';
+    const query=Object.fromEntries([...new FormData(form)].filter(([,v])=>v.trim()));
+    if(query.mine)query.mine=true;
+    search(query);
   };
-  if(saved)await search(saved.query,saved.offset);
+  $('#directory-clear').onclick=()=>{
+    for(const input of form.querySelectorAll('input')){
+      if(input.type==='checkbox')input.checked=false;
+      else input.value='';
+    }
+    form.querySelector('details').open=false;
+    search({});
+  };
+  await search(filters,saved?.offset||0);
 }
 
 function setArchiveRecordExpanded(button,expanded){
   button.setAttribute('aria-expanded',String(expanded));
   button.textContent=expanded?'收起详情':'查看详情';
   document.getElementById(button.getAttribute('aria-controls')).hidden=!expanded;
+}
+
+async function showStockLink(panel,id){
+  const path='/tickets/contacts/'+encodeURIComponent(id)+'/customer';
+  const label=x=>[x.display_name,x.phone,x.address].filter(Boolean).join(' · ');
+  const show=message=>{
+    const result=document.createElement('section');
+    result.className='panel';
+    result.id=panel.id;
+    result.textContent=message;
+    panel.replaceWith(result);
+  };
+  try{
+    const [{customer_id},customers]=await Promise.all([api(path),api('/catalog/customers')]);
+    if(!panel.isConnected)return;
+    if(customer_id){
+      const linked=customers.find(x=>x.id===customer_id);
+      show('已关联库存客户 · '+(linked?label(linked):'请刷新核对'));
+      return;
+    }
+    if(!customers.length){show('暂无库存客户可关联。');return;}
+    panel.innerHTML='<summary>关联库存客户</summary><label class="field">搜索姓名、电话或地址<input type="search"></label>'+
+      '<select aria-label="库存客户" data-native-select></select><button type="button">核对并关联</button>';
+    const input=panel.querySelector('input'),select=panel.querySelector('select'),button=panel.querySelector('button');
+    input.oninput=()=>{
+      const rows=customers.filter(x=>label(x).includes(input.value.trim()));
+      select.replaceChildren(new Option(rows.length?'请选择库存客户':'无匹配客户',''),...rows.map(x=>new Option(label(x),x.id)));
+    };
+    input.oninput();
+    button.onclick=async()=>{
+      const target=customers.find(x=>x.id===select.value);
+      if(!target){notify('请选择库存客户。');return;}
+      if(!confirm('确认将当前服务地址关联到 '+label(target)+'？关联后不能直接改绑，原有账目保持不变。'))return;
+      button.disabled=true;
+      try{
+        await api(path,'POST',{confirmed:true,customer_id:target.id});
+        show('已关联库存客户 · '+label(target));
+      }catch(error){button.disabled=false;notify(error.status===409?'该地址已关联，请刷新核对。':error.message);}
+    };
+  }catch{show('库存客户暂时无法加载');}
 }
 
 async function archiveHistoryPage(params){
@@ -89,17 +161,22 @@ async function archiveHistoryPage(params){
   const route=location.hash, offset=Math.max(0,Number.parseInt(params.get('offset'),10)||0);
   const data=await api('/service-records/contacts/'+encodeURIComponent(id)+'?offset='+offset);
   if(route!==location.hash)return;
+  const tickets=hasPermission('work_fee.manage')&&typeof ticketLink==='function'?
+    (await api('/tickets')).items.filter(x=>x.contact_id===id&&!x.voided):[];
+  if(route!==location.hash)return;
   const link=serviceHistoryLink(data.contact.id)+'&amp;offset=';
   const entries=data.items.map(row=>`<tr role="row">
     <td role="cell">${esc(row.fields.repair_date||'维修日期未知')}${partialDateLabel[row.fields.repair_date_precision]||''}${row.fields.uncertain_fields?.includes('repair_date')?'（待核对）':''}</td>
     <th scope="row" role="rowheader" class="archive-wide" id="archive-problem-${esc(row.id)}">${esc(row.fields.problem)}</th>
-    <td role="cell">${archiveCellLabel('设备型号')}${esc(row.fields.model||'未知')}</td>
+    <td role="cell">${archiveCellLabel('设备型号 / 故障码')}${esc([row.fields.model,row.fields.error_code].filter(Boolean).join(' · ')||'未知')}</td>
     <td role="cell" class="archive-record-status"><span class="badge${row.status==='voided'?' warning':''}">${row.status==='voided'?'已作废':'已归档'}</span></td>
     <td role="cell" class="archive-row-action"><button type="button" data-archive-toggle aria-expanded="false"
       aria-controls="archive-${esc(row.id)}" aria-describedby="archive-problem-${esc(row.id)}">查看详情</button></td>
   </tr><tr role="row" class="archive-record-detail" id="archive-${esc(row.id)}" hidden>
     <td role="cell" colspan="5"><section class="archive-detail-content" aria-labelledby="archive-title-${esc(row.id)}">
     <h3 id="archive-title-${esc(row.id)}">${esc(row.fields.problem)}</h3>
+    ${hasPermission('work_fee.manage')&&row.status==='active'&&!tickets.some(t=>t.record_id===row.id)?
+      `<button data-order="${esc(row.id)}" data-version="${row.version}">从此档案发起维修工单</button>`:''}
     <p class="muted">归档于 ${stamp(row.archived_at)}${row.status==='voided'?' · 已作废，保留历史供查阅':''}</p>
     ${serviceRecordFacts(row.fields,['treatment','parts','result','model','error_code',
       ...['customer_name','phone','address'].filter(name=>row.fields[name]
@@ -118,14 +195,27 @@ async function archiveHistoryPage(params){
     </details>
   </section></td></tr>`).join('');
   shell('售后历史',esc(serviceContactTitle(data.contact)),`<section class="panel"><h2>客户与服务地址</h2>
-    <p class="archive-contact-line">${esc(serviceContactLine(data.contact))}</p></section>
+    <p class="archive-contact-line">${esc(serviceContactLine(data.contact))}</p>
+    ${hasPermission('work_fee.manage')?`<div class="actions"><a class="button primary" href="#tickets?new=1&contact=${encodeURIComponent(id)}">为此地址报修</a><a class="button" href="#tickets?contact=${encodeURIComponent(id)}">设备与工单时间轴</a></div>`:''}</section>
+    ${hasPermission('work_fee.manage')&&hasPermission('reservation.confirm')&&typeof ticketLink==='function'?'<details class="panel" id="stock-link"><summary>正在核对库存客户…</summary></details>':''}
+    ${tickets.length?`<section class="panel"><h2>设备与工单</h2>${tickets.map(t=>
+      `<a class="ticket-line" href="${ticketLink(t.id)}">${t.created} · ${esc(ticketDevice(t))} · ${esc(t.fields.problem)}<b>${ticketLabels[t.state]}</b></a>`).join('')}</section>`:''}
     <section class="panel"><h2>维修记录</h2>
-      ${entries?archiveTable('维修记录',['维修日期','问题描述','设备型号','状态','操作'],entries)
+      ${entries?archiveTable('维修记录',['维修日期','问题描述','设备型号 / 故障码','状态','操作'],entries)
         :'<p class="state">这一页没有维修记录。</p>'}
       ${offset||data.next_offset!=null?`<div class="archive-pagination">
         ${offset?`<a class="button" href="${link+Math.max(0,offset-50)}">上一页</a>`:''}
         ${data.next_offset!=null?`<a class="button" href="${link+esc(data.next_offset)}">下一页</a>`:''}</div>`:''}
     </section>`,'',true);
+  const stockLink=$('#stock-link');
+  if(stockLink)showStockLink(stockLink,id);
+  document.querySelectorAll('[data-order]').forEach(button=>button.onclick=async()=>{
+    if(!confirm('确认为该档案创建待安排的维修工单？已有工单将直接打开。'))return;
+    try{
+      const r=await api('/tickets/archive/'+button.dataset.order,'POST',{confirmed:true,version:Number(button.dataset.version),kind:'repair'});
+      if(button.isConnected)location.hash=ticketLink(r.id);
+    }catch(error){notify(error.message);}
+  });
   document.querySelectorAll('[data-archive-toggle]').forEach(button=>{
     button.onclick=()=>setArchiveRecordExpanded(button,button.getAttribute('aria-expanded')==='false');
   });
@@ -358,7 +448,7 @@ function renderArchiveControls(panel,source,draft,editForm){
   if(draft.archive){
     panel.innerHTML=`<div class="state success" role="status"><strong>已归档</strong>
       <p>档案编号 ${esc(draft.archive.id)}</p></div>
-      <div class="actions"><a class="button primary" href="${serviceHistoryLink(draft.archive.contact_id)}">查看售后历史</a></div>`;
+      <div class="actions"><a class="button primary" href="${serviceHistoryLink(draft.archive.contact_id)}">查看档案与发起工单</a></div>`;
     return;
   }
   const path='/sources/'+encodeURIComponent(source.id)+'/drafts/'+encodeURIComponent(draft.id);

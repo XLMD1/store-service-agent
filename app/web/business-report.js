@@ -8,7 +8,7 @@ async function businessReportPage(params){
   const periods={today:'今天',yesterday:'昨天',last7:'近 7 天',month:'本月',last_month:'上月',custom:'自定义'};
   const period=Object.hasOwn(periods,params.get('period'))?params.get('period'):'today';
   shell('经营报表','全店业务变化与工费结算',`<div class="business">
-    <section class="panel br-filter">
+    <section class="panel br-filter"><a href="#statistics">查看进货统计 →</a>
       <div class="br-tabs">${Object.entries(periods).map(([key,label])=>`<button data-period="${key}" aria-pressed="${key===period}">${label}</button>`).join('')}</div>
       <form id="br-range" ${period==='custom'?'':'hidden'}>
         <label>开始日期<input required type="date" name="start" value="${esc(params.get('start'))}"></label>
@@ -87,6 +87,7 @@ async function businessReportPage(params){
       <div id="br-answer" aria-live="polite"></div>
       <div id="br-follow" hidden><span></span><button type="button">清空追问</button></div>
     </section>
+    <h2>工单进度</h2><p>接单 ${d.tickets.received} 单　派工 ${d.tickets.dispatches} 次　完工 ${d.tickets.completed} 单</p><small>按操作日统计，剔除作废档案。多人同行算一次派工，安装和维修工作量按申报工作日统计。</small>
     <div class="br-heading"><h2>本期概览</h2><small>点击指标查看本期明细</small></div>
     ${group('库存 · 件',['inbound','total_out','outbound','pickup','net'],(coverage[current.coverage]||'总出库含预留提货')+'。净增不含盘点调整。')}
     <div class="br-grid">

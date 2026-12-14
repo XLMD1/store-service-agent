@@ -13,6 +13,7 @@ const taskSeed=()=>({id:'task-1',text:'样例入库两台',version:2,state:'awai
 async function harness(route='home',handler){
   const dom=new JSDOM(html,{url:'https://example.test/#'+route,runScripts:'outside-only'}),w=dom.window;const calls=[];let task=taskSeed();
   w.Date=class extends Date{constructor(...args){super(...(args.length?args:['2026-11-04T10:00:00Z']));}static now(){return new Date('2026-11-04T10:00:00Z').getTime();}};
+  w.HTMLDialogElement.prototype.close=function(){this.open=false;};
   w.scrollTo=()=>{};w.matchMedia=()=>({matches:true});
   w.fetch=async(url,options={})=>{const path=String(url),method=options.method||'GET',body=options.body?JSON.parse(options.body):null;calls.push({path,method,body});
     const custom=await handler?.({path,method,body},task);if(custom!==undefined)return custom;
@@ -62,11 +63,7 @@ test('workbench keeps each task input, submits to its own mode, and filters the 
     assert.equal(form.elements.text.value,'库存未发内容');
     h.d.querySelector('[data-workbench-mode=service]').click();
     assert.equal(form.elements.text.value,'查 13800000000 历史');
-    assert.match(h.d.querySelector('#workbench-pending').textContent,/待选择档案/);
-    assert.doesNotMatch(h.d.querySelector('#workbench-pending').textContent,/样例完成/);
-    h.d.querySelector('[data-workbench-history=service]').click();
-    assert.match(h.d.querySelector('#agent-day-tasks').textContent,/样例完成/);
-    assert.doesNotMatch(h.d.querySelector('#agent-day-tasks').textContent,/样例入库/);
+    assert.ok(h.d.querySelector('#daily-next a[href="#task-center?kind=service&status=pending"]'));
     form.requestSubmit();
     await tick();
     assert.equal(h.calls.find(call=>call.method==='POST'&&call.path==='/api/service-agent/tasks').body.text,'查 13800000000 历史');
@@ -153,12 +150,12 @@ test('a single incomplete draft uses the conversation form link while preview an
   }finally{h.dom.window.close();}
 });
 
-test('home calendar loads full month, selects dates, changes month and removes paste button',async()=>{
-  const h=await harness('home');
+test('task center calendar loads full month, selects dates, changes month and removes paste button',async()=>{
+  const h=await harness('task-center');
   try{
     assert.equal(h.d.querySelector('#agent-paste'),null);
     assert.ok(h.calls.some(c=>c.path==='/api/agent/tasks?month=2026-11'));
-    assert.ok(h.d.querySelector('[data-agent-date="2026-11-04"][aria-pressed="true"]'));
+    h.d.querySelector('[data-agent-date="2026-11-04"]').click();
     assert.equal(h.d.querySelector('#agent-day-tasks a'),null);
     h.d.querySelector('[data-agent-date="2026-11-03"]').click();
     assert.ok(h.d.querySelector('#agent-day-tasks a[href="#task?id=task-1"]'));
@@ -173,7 +170,7 @@ test('home calendar loads full month, selects dates, changes month and removes p
 
 test('completed tasks disappear from pending after focus refresh while history is untouched',async()=>{
   let finished=false;const completed=clone(taskSeed());completed.id='finished';completed.state='completed';
-  const h=await harness('pending',call=>call.path==='/api/agent/tasks?pending_only=true'?new Response(JSON.stringify(finished?[completed]:[completed,taskSeed()])):undefined);
+  const h=await harness('task-center?status=pending',call=>call.path==='/api/agent/tasks?pending_only=true'?new Response(JSON.stringify(finished?[completed]:[completed,taskSeed()])):undefined);
   try{
     assert.equal(h.d.querySelector('a[href="#task?id=finished"]'),null);
     assert.ok(h.d.querySelector('a[href="#task?id=task-1"]'));
@@ -213,7 +210,8 @@ test('owner sidebar groups daily work and collapses low frequency settings; acti
   });
   try{
     const daily=h.d.querySelector('[data-sidebar-group=daily]');assert.ok(daily);
-    assert.deepEqual([...daily.querySelectorAll('a')].map(a=>a.getAttribute('href')),['#home','#pending','#inventory','#inbound','#movement?kind=inventory_outbound','#reservations']);
+    assert.deepEqual([...daily.querySelectorAll('a')].map(a=>a.getAttribute('href')),['#home','#task-center']);
+    assert.deepEqual([...h.d.querySelectorAll('[data-sidebar-group=stock] a')].map(a=>a.hash),['#inventory','#inbound','#movement?kind=inventory_outbound','#reservations']);
     let setup=h.d.querySelector('[data-sidebar-group=setup]');assert.ok(!setup.open);
     setup.querySelector('summary').click();await tick();assert.ok(setup.open);
     setup.querySelector('summary').click();await tick();assert.ok(!setup.open);
@@ -228,7 +226,7 @@ test('read-only sidebar has no empty owner group or unauthorized write links',as
   try{
     assert.equal(h.d.querySelector('[data-sidebar-group=setup]'),null);
     assert.equal(h.d.querySelector('.desktop-sidebar a[href="#movement?kind=inventory_outbound"]'),null);
-    assert.ok(h.d.querySelector('[data-sidebar-group=daily] a[href="#pending"]'));
+    assert.ok(h.d.querySelector('[data-sidebar-group=daily] a[href="#task-center"]'));
   }finally{h.dom.window.close();}
 });
 
@@ -297,8 +295,7 @@ test('workbench chips preserve input and busy submissions share one pending requ
     form.elements.text.value='样例库';
     form.querySelector('.prompt-chips button').click();
     assert.equal(form.elements.text.value,'样例库\n查询全量库存');
-    h.d.querySelector('#workbench-show-history').click();
-    assert.ok(h.d.activeElement.matches('.service-recent'));
+    assert.ok(h.d.querySelector('#daily-recent a[href="#task-center"]'));
     form.requestSubmit();
     form.requestSubmit();
     await tick();

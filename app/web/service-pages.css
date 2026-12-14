@@ -35,6 +35,12 @@
 #knowledge-page-number a[aria-disabled=true]{opacity:.55;cursor:default;pointer-events:none}
 
 .archive-query{grid-template-columns:minmax(0,1fr) auto;align-items:end}
+.directory-filters{grid-column:1/-1}
+#service-history-search>.actions{display:grid;grid-template-columns:minmax(0,1fr) auto;margin:0;gap:8px}
+#service-history-search>.actions button{width:auto}
+#service-history-search .directory-filters input{min-width:0}
+.directory-note{display:block;color:var(--muted);font-weight:400;margin-top:4px}
+#service-history-results .archive-table td:nth-child(3){max-width:32ch}
 .archive-results-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:16px}
 #service-history-status:empty{display:none}
 .archive-contact-line{overflow-wrap:anywhere}

@@ -84,15 +84,15 @@ function keepSidebarCurrentVisible(){
 }
 function sidebarNavigation(navigation,current,title){
   const outbound=outboundEntry().slice(1);
-  const active=current==='movement'?(['出库','普通出库','预留提货'].includes(title)?outbound:'reservations'):['source','service-draft'].includes(current)&&!isMockMode()?'sources':['service-detail','service-agent','service-task'].includes(current)&&!isMockMode()?'service-search':current==='work-fee'?'work-fees':current;
+  const active=!isMockMode()&&current==='pending'?'task-center':current==='movement'?(['出库','普通出库','预留提货'].includes(title)?outbound:'reservations'):['source','service-draft'].includes(current)&&!isMockMode()?'sources':['service-detail','service-agent','service-task'].includes(current)&&!isMockMode()?'service-search':current==='work-fee'?'work-fees':current;
   const navIcons={home:'dashboard',pending:'tasks',sources:'archive','service-search':'book','work-fees':'wallet',
     inventory:'stock',reservations:'clock',statistics:'chart',knowledge:'book',ledger:'tasks',customers:'people'};
   const link=([page,label,symbol,permission,shortLabel])=>`<a href="#${page}" title="${label}" aria-label="${label}" ${active===page?'aria-current="page"':''}>${icon(navIcons[page]||symbol)}<span class="nav-label">${label}</span><span class="nav-short" aria-hidden="true">${shortLabel}</span></a>`;
   const groups=[{id:'daily',label:'日常工作',short:'日常',pages:['home','task-center','pending']},
-    {id:'service',label:'门店业务',short:'业务',pages:['service-search','sources','work-fees','repair-assistant']},
+    {id:'service',label:'售后管理',short:'售后',pages:['tickets','service-search','repair-assistant','work-fees']},
     {id:'stock',label:'库存管理',short:'库存',pages:['inventory','inbound',outbound,'reservations']},
     {id:'reports',label:'统计与核对',short:'统计',pages:['business-report','statistics','ledger','reconciliation','correction']},
-    {id:'setup',label:'资料与设置',short:'资料',pages:['knowledge','catalog','customers','opening','deepseek-settings','settings']}];
+    {id:'setup',label:'资料与设置',short:'资料',pages:['knowledge','sources','technicians','catalog','customers','opening','deepseek-settings','settings']}];
   return groups.map(group=>{
     const rows=group.pages.map(page=>navigation.find(row=>row[0]===page)).filter(Boolean);
     if(!rows.length)return '';
@@ -124,25 +124,29 @@ function bindPageTone(){
 
 function shell(title,subtitle,content,action='',secondary=false){
   const permissions=state.user.permissions,current=location.hash.slice(1).split('?')[0]||'home';
-  const navigation=[...(!isMockMode()&&permissions.some(item=>['work_fee.manage','work_fee.report'].includes(item))?[['work-fees','工费台账','clipboard',hasPermission('work_fee.manage')?'work_fee.manage':'work_fee.report','工费']]:[]),...(!isMockMode()?[['home','工作台','home','inventory.read','工作'],['deepseek-settings','DeepSeek设置','settings','account.manage','模型'],['sources','售后来源','file','service.read','来源'],['service-search','售后档案','file','service.read','售后'],['repair-assistant','维修辅助','wrench','repair.answer','维修']]:[]),...(isMockMode()?[['home','工作台','home','inventory.read','工作'],['service-search','售后档案','file','service.read','售后'],['repair-assistant','维修辅助','wrench','repair.query','维修'],['settings','资料与设置','settings','inventory.read','设置']]:[]),['inventory','库存查询','box','inventory.read','库存'],['reservations','预留查询','box','inventory.read','预留'],['ledger','库存流水','file','inventory.read','流水'],['pending','待核对草稿','clipboard',permissions.find(x=>['inventory.inbound','inventory.outbound','reservation.confirm','reservation.cancel','reservation.pickup','inventory.opening',...(isMockMode()?['service.draft']:['inventory.read'])].includes(x)),'草稿'],['statistics','进货统计','file','inventory.read','统计'],['correction','原单更正','settings','inventory.correct','更正'],['reconciliation','库存对账','file','inventory.correct','对账'],['inbound','登记入库','plus','inventory.inbound','入库'],...(!isMockMode()&&outboundEntry()?[ [outboundEntry().slice(1),'出库','box',hasPermission('inventory.outbound')?'inventory.outbound':'reservation.pickup','出库'] ]:[]),['customers','客户资料','file','reservation.confirm','客户'],['catalog','库房与型号','settings','inventory.opening','资料'],['opening','期初建账','settings','inventory.opening','建账']].filter(row=>permissions.includes(row[3]));
+  const navigation=[...(!isMockMode()&&permissions.some(item=>['work_fee.manage','work_fee.report'].includes(item))?[['work-fees','工费台账','clipboard',hasPermission('work_fee.manage')?'work_fee.manage':'work_fee.report','工费']]:[]),...(!isMockMode()?[['home','工作台','home','inventory.read','工作'],['deepseek-settings','DeepSeek设置','settings','account.manage','模型'],['sources','售后原始资料','file','service.read','来源'],['service-search','客户管理','file','service.read','售后'],['repair-assistant','维修辅助','wrench','repair.answer','维修']]:[]),...(isMockMode()?[['home','工作台','home','inventory.read','工作'],['service-search','售后档案','file','service.read','售后'],['repair-assistant','维修辅助','wrench','repair.query','维修'],['settings','资料与设置','settings','inventory.read','设置']]:[]),['inventory','库存查询','box','inventory.read','库存'],['reservations','预留查询','box','inventory.read','预留'],['ledger','库存流水','file','inventory.read','流水'],['pending','待核对草稿','clipboard',permissions.find(x=>['inventory.inbound','inventory.outbound','reservation.confirm','reservation.cancel','reservation.pickup','inventory.opening',...(isMockMode()?['service.draft']:['inventory.read'])].includes(x)),'草稿'],['statistics','进货统计','file','inventory.read','统计'],['correction','原单更正','settings','inventory.correct','更正'],['reconciliation','库存对账','file','inventory.correct','对账'],['inbound','登记入库','plus','inventory.inbound','入库'],...(!isMockMode()&&outboundEntry()?[ [outboundEntry().slice(1),'出库','box',hasPermission('inventory.outbound')?'inventory.outbound':'reservation.pickup','出库'] ]:[]),['customers','客户资料','file','reservation.confirm','客户'],['catalog','库房与型号','settings','inventory.opening','资料'],['opening','期初建账','settings','inventory.opening','建账']].filter(row=>permissions.includes(row[3])&&(isMockMode()||!['pending','customers'].includes(row[0])&&!(row[0]==='statistics'&&state.user.roles?.includes('owner'))));
+  if(!isMockMode()&&hasPermission('account.manage'))navigation.push(['technicians','师傅账号','people','account.manage','师傅']);
   if(!isMockMode()&&permissions.includes('inventory.read'))navigation.push(['task-center','任务中心','tasks','inventory.read','任务']);
-  if(!isMockMode()&&permissions.includes('knowledge.read'))navigation.push(['knowledge','维修资料','file','knowledge.read','资料']);
+  if(!isMockMode()&&permissions.includes('service.read')&&permissions.some(p=>['work_fee.manage','work_fee.report'].includes(p)))
+    navigation.push(['tickets',hasPermission('work_fee.manage')?'工作工单':'我的工单','clipboard','service.read','工单']);
+  if(!isMockMode()&&permissions.includes('knowledge.read'))navigation.push(['knowledge','维修知识库','file','knowledge.read','资料']);
   if(!isMockMode()&&state.user.roles?.includes('owner'))navigation.push(['business-report','经营报表','chart','work_fee.manage','经营']);
   const workspaceLabel=isMockMode()||['home','task-center','business-report','repair-assistant','knowledge','sources','source','service-draft','service-search','service-detail','service-agent','service-task','work-fees','work-fee','technicians'].includes(current)?'门店工作区':'库存工作区';
   const draftSource=current==='service-draft'&&!isMockMode()
     ?new URLSearchParams(location.hash.split('?')[1]).get('source'):null;
   const returnTargets={
+    tickets:['home','工作台'],
     source:['sources','我的来源'],sources:['home','工作台'],
     'service-draft':isMockMode()?['pending','待核对']:draftSource?['source?id='+encodeURIComponent(draftSource),'来源原件']:['sources','我的来源'],
-    'service-detail':['service-search','售后检索'],'service-agent':['home','工作台'],'service-task':['service-agent','售后助手'],'work-fee':['work-fees','工费台账'],'work-fees':['home','工作台'],technicians:['work-fees','工费台账'],
+    'service-detail':['service-search','客户档案'],'service-agent':['home','工作台'],'service-task':['task-center?kind=service','任务中心'],'work-fee':['work-fees','工费台账'],'work-fees':['home','工作台'],technicians:['work-fees','工费台账'],
     'repair-assistant':['home','工作台'],settings:['home','工作台'],knowledge:['home','工作台'],
     'task-center':['home','工作台'],task:['home','工作台'],'deepseek-settings':['home','工作台'],'business-report':['home','工作台'],
   };
   const [returnPath,returnLabel]=Object.hasOwn(returnTargets,current)?returnTargets[current]:['inventory','库存'];
   const returnLink=`<a class="page-back" href="#${returnPath}">${icon('back')}返回${returnLabel}</a>`;
   const mobileLinks=isMockMode()?[['pending','待核对','clipboard'],['service-search','售后','file'],['inventory','库存','box']]:
-    state.user.roles?.includes('owner')?[['inventory','查库存','stock'],['work-fees','工费台账','wallet'],['business-report','经营报表','chart']]:
-    [['work-fees?state=assigned','待申报','tasks'],['repair-assistant','维修辅助','wrench'],['work-fees','我的工费','wallet']];
+    state.user.roles?.includes('owner')?[['tickets','工作工单','clipboard'],['work-fees','工费台账','wallet'],['business-report','经营报表','chart']]:
+    [['tickets','我的工单','tasks'],['repair-assistant','维修辅助','wrench'],['work-fees','我的工费','wallet']];
   const mobileNav=secondary?'':`<nav class="mobile-primary" aria-label="手机主导航">${[['home','工作台','home'],...mobileLinks].map(([route,label,symbol])=>`<a href="#${route}" ${current===route?'aria-current="page"':''}>${icon(symbol)}<span>${label}</span></a>`).join('')}</nav>`;
   const formal=!isMockMode();
   const identity=`<div class="identity"><small>${esc(state.user.username)} · 当前已登录</small><button id="logout" type="button">退出登录</button></div>${formal?'<section id="version-info"><strong>版本与更新</strong><br><small></small><p aria-live="polite"></p><button type="button" hidden>检查更新</button></section>':''}`;
@@ -202,11 +206,12 @@ async function render(event){
     if(!state.user){try{state.user=await api('/auth/me');}catch{loginPage();return;}}
     if(version!==renderVersion)return;
     const [page,query='']=location.hash.slice(1).split('?');
-    if(!isMockMode()&&page==='service-agent')await serviceAgentPage(new URLSearchParams(query));
+    if(!isMockMode()&&page==='service-agent')location.replace('#task-center?kind=service');
     else if(!isMockMode()&&page==='service-task')await serviceTaskPage(new URLSearchParams(query));
     else if(!isMockMode()&&page==='knowledge')await knowledgePage(new URLSearchParams(query),event?.type==='hashchange');
     else if(!isMockMode()&&page==='repair-assistant')await repairAssistantPage();
     else if(!isMockMode()&&page==='task-center')await taskCenterPage();
+    else if(!isMockMode()&&page==='tickets')await ticketsPage(new URLSearchParams(query));
     else if(!isMockMode()&&page==='business-report')await businessReportPage(new URLSearchParams(query));
     else if(!isMockMode()&&page==='sources')await sourcesPage(new URLSearchParams(query));else if(!isMockMode()&&page==='source')await sourcePage(new URLSearchParams(query));else if(!isMockMode()&&page==='service-draft')await sourceDraftReviewPage(new URLSearchParams(query));else if(!isMockMode()&&page==='service-search')await archiveSearchPage();else if(!isMockMode()&&page==='service-detail')await archiveHistoryPage(new URLSearchParams(query));else if(!isMockMode()&&page==='work-fees')await workFeesPage();else if(!isMockMode()&&page==='technicians')await technicianAccountsPage();else if(!isMockMode()&&page==='work-fee')await workFeePage(new URLSearchParams(query));else if(!isMockMode()&&page==='deepseek-settings')await agentSettingsPage();else if(!isMockMode()&&page==='task')await agentTaskPage(new URLSearchParams(query));else if(!isMockMode()&&(!page||page==='home'))await agentHomePage();else if(isMockMode()&&(!page||page==='home'))await homePage();else if(isMockMode()&&page==='service-draft')await serviceDraftPage(new URLSearchParams(query));else if(isMockMode()&&page==='service-search')await serviceSearchPage(new URLSearchParams(query));else if(isMockMode()&&page==='service-detail')await serviceDetailPage(new URLSearchParams(query));else if(isMockMode()&&page==='repair-assistant')await repairPage(new URLSearchParams(query));else if(isMockMode()&&page==='settings')await settingsPage();else if(page==='reserved-pickup')await reservationsPage(new URLSearchParams(query));else if(page==='inbound-statistics')await statisticsPage();else if(page==='statistics')await statisticsPage();else if(page==='correction')await correctionPage(new URLSearchParams(query));else if(page==='reconciliation')await reconciliationPage();else if(page==='opening')await openingPage(new URLSearchParams(query));else if(page==='catalog')await catalogPage();else if(page==='inbound')await inboundPage(new URLSearchParams(query));else if(page==='pending')await pendingPage();else if(page==='movement')await movementPage(new URLSearchParams(query));else if(page==='reservations')await reservationsPage(new URLSearchParams(query));else if(page==='customers')await customerPage();else if(page==='ledger')await ledgerPage(new URLSearchParams(query));else await inventoryPage();
   }catch(error){if(state.user){shell('页面暂时不可用',isMockMode()?'请核对权限或演示场景':'请核对权限或服务连接',`<section class="panel"><p>${esc(error.message)}</p><div class="actions"><button id="retry-page">重试当前页面</button><a class="button" href="#home">回工作台</a></div></section>`,'',true);$('#retry-page').onclick=render;}notify(error.message);}

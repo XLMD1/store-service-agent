@@ -32,6 +32,42 @@ def search(client, query):
     return result.json()
 
 
+def test_directory_filters_and_worker_scope(application):
+    from tests.integration.test_work_fees import WORK, post, technician
+
+    with TestClient(application) as owner, TestClient(application) as worker:
+        login(owner)
+        worker_id = technician(owner, worker, 'sample-tech')
+
+        def directory(client=owner, **params):
+            return client.post('/api/service-records/directory', headers=csrf(client), json=params)
+
+        first, _ = draft_path(owner, phone='138 0000 1234', address='样例一号', customer_name='王先生',
+                              problem='不热', model='G28B1S', error_code='E3', repair_date='2026-11-01',
+                              repair_date_precision='day')
+        one = archive(owner, first)
+        second, _ = draft_path(owner, phone='13800001234', address='样例二号', problem='噪音')
+        two = archive(owner, second)
+        assert [r['id'] for r in directory().json()['items']] == [two['contact_id'], one['contact_id']]
+        assert len(directory(q='1234').json()['items']) == 2
+        for q in ('王先', 'g28', 'e3', '不热', '样例一'):
+            assert directory(q=q).json()['items'][0]['id'] == one['contact_id']
+        assert not directory(q='%').json()['items']
+        assert not directory(q='二号', repair_date='2026-11-01').json()['items']
+        assert directory(q='样例', repair_date='2026-11-01').json()['items'][0]['id'] == one['contact_id']
+        extra, _ = draft_path(owner, address='样例一号', problem='复访')
+        archive(owner, extra, contact_id=one['contact_id'])
+        rows = directory(q='13800001234').json()['items']
+        assert len(rows) == 2 and rows[0]['summary']['problem'] == '复访'
+        assert directory(q='E3').json()['items'][0]['summary']['problem'] == '不热'
+        assert post(owner, '/jobs', request_id=str(uuid4()), worker_ids=[worker_id], confirmed=True,
+                    work={**WORK, 'scheduled_on': '2026-11-01', 'service_record_id': one['id']}).status_code == 201
+        assert directory(worker_name='sample-tech').json()['items'][0]['id'] == one['contact_id']
+        assert directory(worker, mine=True).json()['items'][0]['id'] == one['contact_id']
+        assert directory(worker, worker_name='other').status_code == 403
+        assert not search(owner, '1234')['items']
+
+
 def archive(client, path, **options):
     reviewed = preview(client, path, **options)
     assert reviewed.status_code == 200, reviewed.text

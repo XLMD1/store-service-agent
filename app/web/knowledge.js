@@ -254,7 +254,7 @@ function bindManualSearch(form){
 }
 
 function manualIndexEditor(){
-  return `<details id="manual-page-index"><summary>登记本页检索词</summary>
+  return `<details id="manual-page-index"><summary>手工修正本页检索词</summary>
     <p class="muted" data-index-status role="status"></p>
     <form class="fields" hidden>
       ${field('原页标题','title','','required maxlength="200"')}
@@ -312,7 +312,7 @@ function bindManualIndex(editor,path){
 function manualBatchPanel(first,last,page){
   const start=Math.max(first,Math.min(last,page||first));
   const bounds=`required min="${first}" max="${last}"`;
-  return `<section class="panel" data-manual-batch><details><summary>批量识别检索词</summary>
+  return `<section class="panel" data-manual-batch><details><summary>批量识别与核对检索词</summary>
     <form class="fields" data-batch-range><div class="grid two">
       ${field('起始印刷页码','first_page',start,bounds,'number')}
       ${field('结束印刷页码','last_page',Math.min(last,start+4),bounds,'number')}

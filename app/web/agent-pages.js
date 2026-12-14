@@ -102,11 +102,11 @@ function dailyOverview(owner){
       row('待申报工费',data.assigned,'assigned')+row('待老板核对',data.review,'review');
     if(owner)return;
     const jobs=data.jobs;
-    stats.innerHTML=card('今日安排',jobs.length+' 单',data.today,'tasks','#work-fees')+
+    stats.innerHTML=card('今日安排',jobs.length+' 单',data.today,'tasks','#tickets')+
       card('待申报',data.assigned+' 单','全部安排','compose','#work-fees?state=assigned')+
       card('待老板核对',data.review+' 单','已提交申报','clock','#work-fees?state=review')+
       card('本人待付',feeMoney(data.payable),'已核定','wallet','#work-fees?state=payable');
-    panel.innerHTML='<h2>今日安排</h2>'+(jobs.map(j=>`<a class="daily-row" href="${feeDetailLink(j.id)}">${icon('tasks')}
+    panel.innerHTML='<h2>今日安排</h2>'+(jobs.map(j=>`<a class="daily-row" href="${j.ticket_id?ticketLink(j.ticket_id):feeDetailLink(j.id)}">${icon('tasks')}
       <span>${esc(j.work.location)} · ${esc(j.work.description)}</span><b>${feeStatuses[j.state]}</b> ›</a>`).join('')||'今天暂无安排');
   }).catch(()=>{
     fees.innerHTML='<a href="#work-fees">工费概况暂不可用，查看台账</a>';
@@ -183,6 +183,7 @@ async function taskCenterPage(){
   const tabs=(key,values,active)=>`<div class="workbench-modes" role="group" aria-label="${key==='kind'?'任务类型':'任务状态'}">
     ${Object.entries(values).map(([value,label])=>`<button data-filter="${key}" value="${value}" aria-pressed="${value===active}">${label}</button>`).join('')}</div>`;
   shell('任务中心','查看并继续处理本人创建的库存和售后任务',`<section class="panel task-center">
+    ${types.inventory?'<div class="actions"><b>智能任务</b><a href="#pending">手工草稿</a></div>':''}
     ${tabs('kind',types,kind)}${tabs('status',statuses,status)}
     ${failed?'<p class="state warning">部分任务读取失败，请重试。</p><button id="center-retry">重试</button>':''}
     ${pending?`<h2>全部月份 · 待处理 ${tasks.length} 项</h2>${agentTaskRows(tasks,{empty:failed?'':'暂无待处理任务。'})}`:
@@ -225,13 +226,14 @@ async function agentHomePage(){
   const shortcuts=[
     [stockAllowed,'inventory','stock','查库存'],[stockAllowed&&canInbound(),'inbound','plus','登记入库'],
     [!!outboundEntry(),outboundEntry().slice(1),'box','出库'],
-    [serviceAllowed,'sources','archive','售后来源'],[hasPermission('repair.answer'),'repair-assistant','wrench','维修辅助'],
+    [serviceAllowed&&(owner||hasPermission('work_fee.report')),'tickets','clipboard',owner?'工作工单':'我的工单'],[hasPermission('repair.answer'),'repair-assistant','wrench','维修辅助'],
     [owner,'business-report','chart','经营报表'],
+    [serviceAllowed,'sources','archive','原始资料'],
     [hasPermission('knowledge.read'),'knowledge','book','维修资料'],
     [hasPermission('work_fee.manage')||hasPermission('work_fee.report'),'work-fees','wallet','工费台账'],
     [stockAllowed,'reservations','clock','预留查询'],
-    [stockAllowed,'statistics','chart','进货统计'],
-    [stockAllowed,'pending','tasks','待核对草稿'],[serviceAllowed,'service-search','book','售后档案'],
+    [stockAllowed&&!owner,'statistics','chart','进货统计'],
+    [serviceAllowed,'service-search','book','客户管理'],
   ].filter(([allowed])=>allowed);
   const shortcut=([,page,symbol,label])=>`<a href="#${page}">${icon(symbol)}<span>${label}</span></a>`;
   shell('工作台',today+' · 北京时间',`<div class="board ${owner?'owner':'worker'}">
@@ -239,14 +241,16 @@ async function agentHomePage(){
     <section class="panel" id="daily-main"></section>
     <section class="panel" id="daily-next"><h2>${owner?'待我处理':'工作进度'}</h2>
       <div id="daily-fees"></div>
-      ${modes.map(k=>`<a class="daily-row" href="#task-center?kind=${k}&status=pending">${icon(k==='inventory'?'tasks':'archive')}${labels[k]}待办<b>${pendingFailed?'请核对':pending.filter(t=>t.kind===k).length}</b> ›</a>`).join('')}
+      ${modes.map(k=>`<a class="daily-row" href="#task-center?kind=${k}&status=pending">${icon(k==='inventory'?'tasks':'archive')}${labels[k]}任务<b>${pendingFailed?'请核对':pending.filter(t=>t.kind===k).length}</b> ›</a>`).join('')}
     </section>
     <section class="panel" id="daily-recent"><div class="daily-head"><h2>最近任务</h2><a href="#task-center">查看全部 →</a></div>
       ${historyFailed?'部分任务暂时无法读取':rows.slice(0,5).map(t=>`<a class="daily-row" href="${t.kind==='service'?serviceTaskHref(t.id):'#task?id='+encodeURIComponent(t.id)}">${icon(t.kind==='service'?'archive':'tasks')}<span>${esc(t.text)}</span><small>${stamp(t.created_at)}</small></a>`).join('')||'暂无任务'}
     </section>
     <nav class="service-shortcuts panel" aria-label="常用功能">
-      <h2>常用操作</h2><div class="shortcut-grid">${shortcuts.slice(0,6).map(shortcut).join('')}</div>
-      ${shortcuts.length>6?`<details><summary>更多操作</summary><div class="shortcut-grid">${shortcuts.slice(6).map(shortcut).join('')}</div></details>`:''}
+      <div class="daily-head"><h2>常用操作</h2>
+        ${shortcuts.length>6?'<button type="button" id="shortcut-toggle" aria-expanded="false" aria-controls="daily-shortcuts">更多操作</button>':''}
+      </div>
+      <div class="shortcut-grid" id="daily-shortcuts">${shortcuts.slice(0,6).map(shortcut).join('')}</div>
     </nav>
     </div><dialog id="task-dialog" aria-labelledby="task-heading">
     <section class="panel service-task">
@@ -260,12 +264,13 @@ async function agentHomePage(){
         ${modes.length>1?`<div class="workbench-modes" role="group" aria-label="任务类型">${modes.map(key=>
           `<button type="button" data-workbench-mode="${key}" aria-pressed="false">${labels[key]}</button>`).join('')}</div>`:''}
         <label class="field"><span id="workbench-task-label"></span><textarea name="text" maxlength="10000" rows="4" required></textarea></label>
+        <button id="home-ticket" hidden type="button">用以上内容新建工单</button>
         <div class="prompt-chips" role="group" aria-label="快捷指令"></div>
         <div class="actions"><button class="primary" id="agent-start"></button></div>
         <p class="muted">提交后打开任务详情。可在任务中心继续处理。</p>
       </form>
     </section>
-    </dialog>`,`<div class="daily-actions">${owner?'':'<a class="button" href="#work-fees?state=assigned">申报工费</a>'}<button id="daily-create" class="primary">＋ 新建任务</button></div>`);
+    </dialog>`,`<div class="daily-actions">${owner?'':'<a class="button" href="#tickets">我的工单</a>'}<button id="daily-create" class="primary">＋ 新建任务</button></div>`);
   dailyOverview(owner);
   const dialog=$('#task-dialog');
   const heading=dialog.querySelector('.workbench-task-heading');
@@ -280,6 +285,13 @@ async function agentHomePage(){
     };
   };
   heading.onlostpointercapture=()=>{heading.onpointermove=null;};
+  const toggle=$('#shortcut-toggle');
+  if(toggle)toggle.onclick=()=>{
+    const expand=toggle.getAttribute('aria-expanded')==='false';
+    toggle.setAttribute('aria-expanded',String(expand));
+    toggle.textContent=expand?'收起':'更多操作';
+    $('#daily-shortcuts').innerHTML=(expand?shortcuts:shortcuts.slice(0,6)).map(shortcut).join('');
+  };
   $('#task-close').onclick=()=>dialog.close();
   $('#daily-create').onclick=()=>{
     dialog.style.removeProperty('--dx');
@@ -293,6 +305,7 @@ async function agentHomePage(){
   const inputKey=kind=>kind==='service'?'serviceWorkbenchText':'agentText';
   const saveInput=()=>{state[inputKey(mode)]=input.value;};
   const showMode=kind=>{
+    input.setCustomValidity('');
     mode=state.workbenchTaskMode=kind;
     const service=kind==='service';
     input.value=state[inputKey(kind)]||'';
@@ -308,7 +321,11 @@ async function agentHomePage(){
     };
     input.placeholder=service?'例如：查 13800000000 上次的售后记录':'例如：查一号库所有型号的库存';
     $('#workbench-task-label').textContent=labels[kind]+'任务';
-    $('#agent-start').textContent='整理'+labels[kind]+'任务';
+    $('#agent-start').textContent=service?'查询或补录历史档案':'整理库存任务';
+    $('#home-ticket').hidden=!service||!owner;
+    $('#home-ticket').onclick=()=>{
+      if(input.value.trim().length>2000){input.setCustomValidity('新建工单最多接收 2000 字，请精简。');input.reportValidity();return;}
+      saveInput();dialog.close();location.hash='tickets?new=1&from=task';};
     if($('#workbench-provider'))$('#workbench-provider').hidden=service;
     form.querySelectorAll('[data-workbench-mode]').forEach(button=>
       button.setAttribute('aria-pressed',String(button.dataset.workbenchMode===kind)));
@@ -319,7 +336,7 @@ async function agentHomePage(){
     history.replaceState(null,'','#home');
     $('#daily-create').click();
   }
-  input.oninput=saveInput;
+  input.oninput=()=>{input.setCustomValidity('');saveInput();};
   form.querySelectorAll('[data-workbench-mode]').forEach(button=>button.onclick=()=>{
     saveInput();
     showMode(button.dataset.workbenchMode);
@@ -346,7 +363,7 @@ async function agentHomePage(){
       if(form.isConnected){dialog.close();notify('尚未核实任务保存结果，请查看任务中心或按原请求重试。'+error.message);}
     }finally{
       form.removeAttribute('aria-busy');
-      submit.textContent='整理'+labels[kind]+'任务';
+      submit.textContent=service?'查询或补录历史档案':'整理库存任务';
     }
   };
 }

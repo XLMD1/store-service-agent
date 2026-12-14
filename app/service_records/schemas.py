@@ -103,6 +103,15 @@ class ArchiveSearch(BaseModel):
     offset: int = Field(default=0, ge=0, strict=True)
 
 
+class DirectorySearch(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    q: str = Field(default='', max_length=500)
+    offset: int = Field(default=0, ge=0, strict=True)
+    repair_date: date | None = None
+    worker_name: str = Field(default='', max_length=100)
+    mine: bool = False
+
+
 class SupplementConfirm(ArchiveConfirm):
     version: int = Field(ge=1, strict=True)
     result: str = Field(min_length=1, max_length=4000)

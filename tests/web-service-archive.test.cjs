@@ -7,7 +7,8 @@ const vm=require('node:vm');
 const {JSDOM}=require('jsdom');
 
 const archiveScript=fs.readFileSync(require.resolve('../app/web/service-archive.js'),'utf8');
-const contact={id:'contact-1',name:'测试客户',phone:'0000000000',address:'样例小区 101'};
+const contact={id:'contact-1',name:'测试客户',phone:'0000000000',address:'样例小区 101',
+  summary:{problem:'设备报错',error_code:'E3'},archived_at:'2026-12-12T01:00:00Z'};
 const record={
   id:'record-1',fields:{problem:'间歇停机 <样例>',model:'样例型号',repair_date_precision:'unknown',
     treatment:'检查接线'},status:'active',archived_at:'2026-11-18T00:00:00Z',source_id:'source-1',
@@ -34,7 +35,8 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
 test('archive search keeps same-phone addresses separate in the results table and restores the query after returning',async()=>{
   const calls=[];
-  const {dom,w,doc}=archiveHarness((path,method,body)=>{
+  const {dom,w,doc}=archiveHarness(async(path,method,body)=>{
+    if(path==='/catalog/customers')return [{display_name:'库存样例',phone:contact.phone}];
     calls.push({path,method,query:body.q,offset:body.offset});
     if(body.q==='无匹配')return {items:[],next_offset:null};
     return body.offset?{items:[{...contact,id:'second-page'}],next_offset:null}
@@ -42,6 +44,8 @@ test('archive search keeps same-phone addresses separate in the results table an
   });
   try{
     await w.archiveSearchPage();
+    assert.equal(calls[0].path,'/service-records/directory');
+    assert.match(doc.querySelector('#service-history-results').textContent,/设备报错/);
     const form=doc.querySelector('form');
     form.elements.q.value=contact.phone;
     form.requestSubmit();
@@ -50,6 +54,7 @@ test('archive search keeps same-phone addresses separate in the results table an
     assert.deepEqual([...table.querySelectorAll('tbody a')].map(link=>link.hash),
       ['#service-detail?contact=contact-1','#service-detail?contact=contact-2']);
     assert.match(table.textContent,/样例小区 202/);
+    assert.match(doc.querySelector('#stock-contacts').textContent,/库存样例/);
     doc.querySelector('[data-history-next]').click();
     await tick();
     await w.archiveSearchPage();
@@ -60,7 +65,7 @@ test('archive search keeps same-phone addresses separate in the results table an
     doc.querySelector('form').elements.q.value='无匹配';
     doc.querySelector('form').requestSubmit();
     await tick();
-    assert.match(doc.querySelector('#service-history-results').textContent,/当前已归档范围内未找到/);
+    assert.match(doc.querySelector('#service-history-results').textContent,/暂无符合条件的档案/);
   }finally{dom.window.close();}
 });
 

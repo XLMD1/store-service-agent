@@ -43,9 +43,10 @@ def runtime(folder, config, program):
 def test_packaged_business_upgrade(recovery_databases, tmp_path):
     manager, source, target = recovery_databases
     old, new = tmp_path / 'old', tmp_path / 'new'
-    assert unpack(Path(os.environ['M5_OLD_SETUP']), old) == '1.0.3'
-    assert unpack(Path(os.environ['M5_NEW_SETUP']), new) == '1.1.0'
-    for path in ('app/business_report.py', 'app/business_analysis.py', 'app/web/business-report.js',
+    assert unpack(Path(os.environ['M5_OLD_SETUP']), old) in ('1.0.3', '1.1.0')
+    assert unpack(Path(os.environ['M5_NEW_SETUP']), new) == '1.2.0'
+    for path in ('app/service_records/tickets.py', 'app/web/tickets.js', 'app/web/service-archive.js',
+                 'migrations/versions/0026_customer_links.py', 'app/business_report.py', 'app/business_analysis.py', 'app/web/business-report.js',
                  'app/web/business-report.css', 'app/web/app.js', 'app/web/index.html'):
         assert (new / path).read_bytes() == Path(path).read_bytes()
     runtime(old, source, """
@@ -53,7 +54,7 @@ import os
 from app.updates import VERSION
 from app.main import create_app
 from app.config import Settings
-assert VERSION == '1.0.3'
+assert VERSION in ('1.0.3', '1.1.0')
 # Only fixture helpers and pytest come from the development checkout.
 sys.path.extend([os.environ['QA_PROJECT'], os.environ['QA_SITE']])
 from tests.acceptance.test_offline_recovery import seed_sample, OWNER
@@ -62,13 +63,17 @@ manage.owner_setup(config, OWNER['username'], OWNER['password'], True)
 seed_sample(create_app(Settings(**config)))
 """)
     before = fingerprint(source)
+    # The only permitted schema/data delta is the revision and two empty tables.
+    empty = hashlib.sha256(b'[]').hexdigest()
+    expected = dict(before, service_tickets=empty, service_customer_links=empty,
+                    alembic_version=hashlib.sha256(json.dumps(['{"version_num":"0026_customer_links"}']).encode()).hexdigest())
     backup = tmp_path / 'before.zip'
     manager.create_backup(source, backup)
     runtime(new, source, 'manage.migrate(config)')
-    assert fingerprint(source) == before
+    assert fingerprint(source) == expected
     manager.restore(target, backup)
     runtime(new, target, 'manage.migrate(config)')
-    assert fingerprint(target) == before
+    assert fingerprint(target) == expected
     for db in (source, target):
         runtime(new, db, """
 from app.main import create_app
@@ -79,7 +84,8 @@ with TestClient(create_app(Settings(**config))) as client:
         csrf = client.get('/api/auth/csrf').json()['csrf_token']
         return client.post(path, json=body, headers={'origin':config['origin'], 'x-csrf-token':csrf})
     assert post('/api/auth/login', {'username':'demo-owner','password':'Sample-Owner-Password-123'}).is_success
-    assert client.get('/api/version').json()['version'] == '1.1.0'
+    assert client.get('/api/version').json()['version'] == '1.2.0'
+    assert client.get('/api/tickets').json()['items'] == []
     summary = client.get('/api/reports/business?details=true').json()
     assert summary['snapshot']['inventory'] == {'on_hand':12, 'reserved':3, 'available':9}
     assert summary['snapshot']['payable_cents'] == 5000
