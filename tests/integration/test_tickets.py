@@ -3,13 +3,241 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from tests.integration.test_auth import csrf, login
-from tests.integration.test_work_fees import technician, BASE, REPORT
+from tests.integration.test_work_fees import technician, BASE, REPORT, decide
 
 URL = '/api/tickets'
 
 
 def send(client, url, **data):
     return client.post(url, headers=csrf(client), json=data)
+
+
+def test_customer_note_distinguishes_names_without_merging(application):
+    with TestClient(application) as owner:
+        login(owner)
+        path = '/api/catalog/customers'
+        fields = dict(display_name='同名样例', phone='13800001234', address=None, confirmed=True)
+        ids = [send(owner, path, **fields, note=note).json()['id'] for note in (' 城东 ', '城南')]
+        assert len(set(ids)) == 2
+        assert send(owner, path, **fields, note='x'*201).status_code == 422
+        assert {x['note'] for x in owner.get('/api/catalog/customer-directory').json()} == {'城东', '城南'}
+        matches = send(owner, URL+'/customer-matches', phone=fields['phone']).json()['customers']
+        assert {x['id']: x['note'] for x in matches} == dict(zip(ids, ['城东', '城南']))
+        def edit(**values):
+            profile = owner.get(URL+'/customers/'+ids[0]).json()
+            return owner.patch(path+'/'+ids[0], headers=csrf(owner),
+                               json=dict(**fields, revision=profile['revision'], **values)).json()
+        assert edit()['note'] == '城东'
+        assert edit(note='北区')['note'] == '北区'
+        assert edit(note='')['note'] is None
+        assert owner.get(URL+'/customers/'+ids[1]).json()['note'] == '城南'
+
+
+def test_intake_matches_review_and_atomic_customer_registration(application):
+    with TestClient(application) as owner, TestClient(application) as worker:
+        login(owner)
+        technician(owner, worker, 'worker1')
+        match = URL + '/customer-matches'
+        fields = dict(customer_name='样例甲', phone='138-0000-1234', address='样例 一号楼')
+        assert send(worker, match, **fields).status_code == 403
+        initial = send(owner, match, **fields).json()
+        assert initial['customers'] == initial['unlinked'] == []
+        body = dict(**fields, confirmed=True, request_id=str(uuid4()), create_new=True,
+                    new_customer_review=initial['review'], problem='安装样例', kind='installation')
+        result = send(owner, URL, **body)
+        assert result.status_code == 200, result.text
+        assert send(owner, URL, **body).json() == result.json()
+        assert send(owner, URL, **dict(body, request_id=str(uuid4()))).status_code == 409
+        assert len(owner.get(URL).json()['items']) == 1
+        customer, = owner.get('/api/catalog/customer-directory').json()
+        assert customer['id'] and customer['phone'] == '13800001234'
+        assert customer['ticket_kinds'] == ['installation']
+        for query in [dict(phone='13800001234'), dict(address='样例一号楼'), dict(customer_name='样例甲')]:
+            row, = send(owner, match, **query).json()['customers']
+            assert row['id'] == customer['id'] and len(row['contacts']) == 1
+        send(owner, '/api/catalog/customers', display_name='样例甲', confirmed=True)
+        assert len(send(owner, match, **fields).json()['customers']) == 2
+
+
+def seed_legacy_contact(application, contact_id):
+    # Recreate a pre-linking service address only in the isolated test database.
+    from app.catalog.models import Customer
+    from app.service_records.models import ServiceCustomerLink
+    with application.state.sessions.begin() as db:
+        link = db.get(ServiceCustomerLink, contact_id)
+        customer = db.get(Customer, link.customer_id)
+        db.delete(link)
+        db.flush()
+        db.delete(customer)
+
+
+def test_create_customer_with_selected_history(application):
+    with TestClient(application) as owner, TestClient(application) as worker:
+        login(owner)
+        technician(owner, worker, 'worker1')
+        for i in range(3):
+            assert send(owner, URL, request_id=str(uuid4()), confirmed=True, create_new=True,
+                        customer_name='样例甲', phone='13800001234', address=f'样例{i}号楼', problem='样例报修',
+                        new_customer_review=send(owner, URL+'/customer-matches',customer_name='样例甲',
+                            phone='13800001234', address=f'样例{i}号楼').json()['review']).is_success
+            seed_legacy_contact(application, next(x['contact_id'] for x in owner.get(URL).json()['items']
+                                                 if x['fields']['address']==f'样例{i}号楼'))
+        directory = '/api/catalog/customer-directory'
+        a, b, c = [dict(id=r['contact_id'], name=r['display_name'], phone=r['phone'], address=r['address'])
+                   for r in owner.get(directory).json()]
+        endpoint = URL+'/customers/from-history'
+        customer = dict(display_name='样例甲', phone='138-0000-1234', confirmed=True, note='样例备注')
+        data = dict(customer=customer, contacts=[a,b])
+        assert send(worker, endpoint, **data).status_code == 403
+        assert send(owner, endpoint, **dict(data, customer=dict(customer, confirmed=False))).status_code == 422
+        assert send(owner, endpoint, **dict(data, customer=dict(customer, phone='13900001234'))).status_code == 409
+        assert send(owner, endpoint, customer=customer, contacts=[a,dict(b,address='已变化')]).status_code == 409
+        assert all(not r['id'] for r in owner.get(directory).json())
+        result = send(owner, endpoint, **data)
+        assert result.status_code == 200, result.text
+        assert result.json()['note'] == '样例备注'
+        assert send(owner, endpoint, customer=customer, contacts=[c,a]).status_code == 409
+        linked, old = owner.get(directory).json()
+        assert linked['id'] == result.json()['id']
+        assert {x['id'] for x in linked['contacts']} == {a['id'],b['id']}
+        assert old['contact_id'] == c['id'] and old['id'] is None
+
+
+def test_unlinked_contact_overview_is_owner_only(application):
+    with TestClient(application) as owner, TestClient(application) as worker:
+        login(owner)
+        technician(owner, worker, 'worker1')
+        separate = send(owner, URL, request_id=str(uuid4()), confirmed=True, create_new=True,
+                        address='样例二号楼', problem='报修样例', kind='repair').json()
+        contact_id = next(t['contact_id'] for t in owner.get(URL).json()['items'] if t['id'] == separate['id'])
+        seed_legacy_contact(application, contact_id)
+        overview = URL + '/contacts/' + contact_id + '/overview'
+        assert worker.get(overview).status_code == 403
+        result = owner.get(overview).json()
+        assert result['customer_id'] is None
+        body = dict(confirmed=True, contact_id=contact_id, request_id=str(uuid4()), address='样例二号楼', problem='样例复访')
+        assert send(owner, URL, **body).status_code == 409
+        cid = send(owner, '/api/catalog/customers', display_name='样例老客户', confirmed=True).json()['id']
+        assert send(owner, URL+'/contacts/'+contact_id+'/customer', customer_id=cid, confirmed=True).is_success
+        assert send(owner, URL, **body).is_success
+        customer, = owner.get('/api/catalog/customer-directory').json()
+        assert customer['id'] == cid and len(customer['contacts']) == 1
+        assert [t['id'] for t in result['contact']['tickets']] == [separate['id']]
+
+
+def test_intake_customer_link_atomic_and_scoped(application):
+    with TestClient(application) as owner, TestClient(application) as worker:
+        login(owner)
+        technician(owner, worker, 'worker1')
+        a, b = [send(owner, '/api/catalog/customers', display_name='同名样例', confirmed=True).json()['id']
+                for _ in range(2)]
+        path = URL + '/customers/'
+        body = dict(request_id=str(uuid4()), confirmed=True, create_new=True, address='样例一号楼',
+                    problem='安装样例', kind='installation', link_customer=dict(customer_id=a, confirmed=True))
+        assert send(worker, URL, **body).status_code == 403
+        assert worker.get(path + a).status_code == 403
+        assert send(owner, URL, **dict(body, link_customer=dict(customer_id=a, confirmed=False))).status_code == 422
+        first = send(owner, URL, **body)
+        assert first.status_code == 200, first.text
+        assert send(owner, URL, **body).json() == first.json()
+        address, = owner.get(path + a).json()['contacts']
+        overview = URL + '/contacts/' + address['id'] + '/overview'
+        assert owner.get(overview).json() == {'customer_id': a}
+        assert worker.get(overview).status_code == 403
+        assert [t['id'] for t in address['tickets']] == [first.json()['id']]
+        body.update(kind='repair', problem='报修样例', create_new=False, contact_id=address['id'],
+                    request_id=str(uuid4()), link_customer=dict(customer_id=b, confirmed=True))
+        assert send(owner, URL, **body).status_code == 409
+        assert not owner.get(path + b).json()['contacts']
+        assert len(owner.get(URL).json()['items']) == 1
+        body['link_customer']['customer_id'] = a
+        assert send(owner, URL, **body).status_code == 200
+        body['link_customer']['customer_id'] = b
+        assert send(owner, URL, **body).status_code == 409
+        body.update(request_id=str(uuid4()), create_new=True, address='样例二号楼', contact_id=None)
+        assert send(owner, URL, **body).status_code == 200
+        assert len(owner.get(path + b).json()['contacts']) == 1
+        assert len(owner.get(path + a).json()['contacts'][0]['tickets']) == 2
+        rows = owner.get('/api/catalog/customer-directory').json()
+        assert len(rows) == 2
+        assert {row['id']: row['ticket_kinds'] for row in rows} == {
+            a: ['installation', 'repair'], b: ['repair']}
+
+
+def test_customer_profile_addresses_and_deletion(application):
+    with TestClient(application) as owner, TestClient(application) as worker:
+        login(owner)
+        technician(owner, worker, 'worker1')
+        cid = send(owner, '/api/catalog/customers', display_name='样例客户', confirmed=True).json()['id']
+        profile = URL + '/customers/' + cid
+        path = '/api/catalog/customers/' + cid
+        def change(client, method, url, **data):
+            return client.request(method, url, headers=csrf(client), json=data)
+        old = dict(revision=owner.get(profile).json()['revision'], confirmed=True)
+        edit = dict(**old, display_name='样例客户', phone='13800001234', address='样例花园')
+        assert change(worker, 'PATCH', path, **edit).status_code == 403
+        assert change(owner, 'PATCH', path, **edit).status_code == 200
+        assert change(owner, 'DELETE', path, **old).status_code == 409
+        info = owner.get(profile).json()
+        assert info['phone'] == edit['phone'] and info['address'] == edit['address']
+        token = dict(revision=info['revision'], confirmed=True)
+        assert change(worker, 'DELETE', path, **token).status_code == 403
+        assert change(owner, 'DELETE', path, **dict(token, confirmed=False)).status_code == 422
+        addr = profile + '/addresses'
+        data = dict(**token, name='样例联系人', phone='13800005678', address='样例花园 2 号')
+        assert send(worker, addr, **data).status_code == 403
+        contact = send(owner, addr, **data).json()
+        assert send(owner, addr, **data).json() == contact
+        assert len(owner.get(profile).json()['contacts']) == 1
+        customer, = owner.get('/api/catalog/customer-directory').json()
+        assert customer['pending'] is None and customer['ticket_kinds'] == []
+        assert change(owner, 'DELETE', path, **token).status_code == 409
+        assert change(owner, 'DELETE', addr + '/' + contact['id'], **token).status_code == 200
+        assert change(owner, 'DELETE', path, **token).status_code == 200
+        assert owner.get(profile).status_code == 404
+        assert not any(x['id'] == cid for x in owner.get('/api/catalog/customers').json())
+
+        cid = send(owner, '/api/catalog/customers', display_name='样例乙', confirmed=True).json()['id']
+        profile = URL + '/customers/' + cid
+        token = dict(revision=owner.get(profile).json()['revision'], confirmed=True)
+        contact = send(owner, profile + '/addresses', **dict(data, **token)).json()
+        ticket = send(owner, URL, confirmed=True, request_id=str(uuid4()), contact_id=contact['id'],
+                      customer_name=data['name'], phone=data['phone'], address=data['address'], problem='样例报修')
+        assert ticket.status_code == 200, ticket.text
+        assert not owner.get(profile).json()['contacts'][0].get('removable')
+        assert change(owner, 'DELETE', profile + '/addresses/' + contact['id'], **token).status_code == 409
+
+
+def test_ticket_unfinished_and_direct_finish(application):
+    with TestClient(application) as owner, TestClient(application) as worker:
+        login(owner)
+        worker_id = technician(owner, worker, 'sample-worker')
+        for direct in (True, False):
+            item = send(owner, URL, confirmed=True, request_id=str(uuid4()), create_new=True,
+                        kind='installation', address=f'样例楼{int(direct)}', problem='样例安装').json()
+            path = URL+'/'+item['id']
+            def act(client, action, version, **fields):
+                return send(client, path+'/change', confirmed=True, request_id=str(uuid4()),
+                            version=version, action=action, **fields)
+            assert act(owner,'scheduled',1,workers=[worker_id],day='2026-12-15',location='样例楼').is_success
+            version = 2
+            if not direct:
+                assert act(worker,'progress',2).status_code == 422
+                assert act(worker,'progress',2,note='现场未具备条件').is_success
+                assert act(owner,'progress',3,note='已和客户沟通').is_success
+                assert act(worker,'parts',4).is_success
+                waiting = owner.get(URL).json()['items'][0]
+                assert waiting['state'] == 'parts'
+                assert waiting['calendar_visits'][0]['note'] is None
+                assert act(worker,'progress',5,note='配件已到').is_success
+                assert act(worker,'result',6,note='安装完成').is_success
+                version = 7
+            assert act(worker,'done',version,note='完成').status_code == 403
+            assert act(owner,'done',version,note='已安装并验收').is_success
+            assert act(owner,'progress',version+1,note='未完成').status_code == 409
+            detail = owner.get(path).json()
+            assert len(detail['fees']) == 1 and detail['fees'][0]['state'] == 'assigned'
+            assert detail['events'][-1]['action'] == 'done'
 
 
 def test_ticket_flow(application):
@@ -53,7 +281,14 @@ def test_ticket_flow(application):
         assert act(owner, 6, 'done', day='2026-11-15') == 200
         assert owner.get(URL).json()['items'][0]['callback'] == '2026-11-15'
         assert worker.get(URL).json()['items'][0]['callback'] is None
+        visits = owner.get(URL).json()['items'][0]['calendar_visits']
+        assert [(v['day'],v['state'],v['note']) for v in visits] == [
+            ('2026-11-11','parts','样例结果'), ('2026-11-12','done','样例结果')]
+        assert set(visits[0]['workers']) == {'worker1','worker2'}
+        assert visits[1]['workers'] == ['worker1']
+        assert all(v['workers'] == ['worker1'] for v in worker.get(URL).json()['items'][0]['calendar_visits'])
         assert act(owner, 7, 'callback') == 200
+        assert owner.get(URL).json()['items'][0]['calendar_visits'] == visits
         assert all(e['action'] != 'callback' for e in worker.get(ticket).json()['events'])
         assert act(owner, 8, 'scheduled') == 409
         assert act(worker, 8, 'device') == 403
@@ -65,6 +300,13 @@ def test_ticket_flow(application):
         history = owner.get('/api/service-records/contacts/'+item['contact_id']).json()
         assert history['items'][0]['latest_result']=='样例结果'
         assert len(owner.get(ticket).json()['fees'])==3
+        assert len(owner.get(ticket).json()['claims']) == 2
+        assert len(worker.get(BASE).json()['items']) == 1
+        assert worker.get(BASE+'/overview').json()['assigned'] == 1
+        assert len(other.get(BASE).json()['items']) == 1
+        old = next(r for r in worker.get(ticket).json()['fees'] if not r['current'])
+        assert worker.put(BASE+'/'+old['id']+'/report',headers=csrf(worker),json={
+            'version':1,'operation_id':str(uuid4()),'report':REPORT}).status_code == 409
         fee = worker.get(BASE).json()['items'][0]
         assert fee['state']=='assigned'
         assert worker.put(BASE+'/'+fee['id']+'/report',headers=csrf(worker),json={
@@ -97,7 +339,10 @@ def test_address_selection_and_device_history(application):
         assert intake('样例一号楼', '厨房', create_new=True).status_code == 200
         contact = owner.get(URL).json()['items'][0]['contact_id']
         assert intake('样例二号楼', '厨房', contact_id=contact).status_code == 409
-        assert intake('样例二号楼', '厨房', create_new=True).status_code == 200
+        assert intake('样例二号楼', '厨房', create_new=True).status_code == 409
+        customer_id = owner.get(URL+'/contacts/'+contact+'/customer').json()['customer_id']
+        assert intake('样例二号楼', '厨房', create_new=True,
+                      link_customer=dict(customer_id=customer_id, confirmed=True)).status_code == 200
         assert intake('样例一号楼', '阳台', contact_id=contact).status_code == 200
         rows = owner.get(URL).json()['items']
         assert len(rows) == 3
@@ -128,12 +373,29 @@ def test_installation_feedback(application):
         data = dict(confirmed=True, request_id=str(uuid4()), action='result', version=2,
                     note=REPORT['result'], report=REPORT | {'worked_on': day})
         assert send(worker, path, **(data | {'note':'冲突'})).status_code == 422
-        for _ in range(2):
-            assert send(worker, path, **data).status_code == 200
-        fee = worker.get(BASE).json()['items'][0]
-        assert fee['state']=='review' and fee['work']['kind']=='installation'
+        assert send(worker, path, **data).status_code == 409
+        fee_id = worker.get(URL+'/'+ticket).json()['fees'][0]['id']
+        record = owner.get(URL).json()['items'][0]['record_id']
+        assert send(worker, BASE+'/reports', request_id=str(uuid4()), repeat_reason='同工单补报',
+                    work={'service_record_id':record,'kind':'installation','location':'样例花园','description':'安装'},
+                    report=REPORT).status_code == 409
+        assert worker.get(BASE+'/overview').json()['assigned'] == 0
+        report_url = BASE+'/'+fee_id+'/report'
+        payload = dict(operation_id=str(uuid4()), version=1, report=REPORT | {'worked_on': day, 'items': [
+            {'name':'安装工费','quantity':1,'amount_cents':10000},
+            {'name':'交通费','quantity':1,'amount_cents':2000}]})
+        assert worker.put(report_url,headers=csrf(worker),json=payload).status_code == 409
+        assert send(worker,path,**(data | {'report':None})).is_success
         assert send(owner, path, confirmed=True, request_id=str(uuid4()), action='done',
                     version=3, note='安装完成').status_code == 200
+        for _ in range(2):
+            assert worker.put(report_url,headers=csrf(worker),json=payload).is_success
+        fee = worker.get(BASE).json()['items'][0]
+        assert fee['state']=='review' and fee['claimed_cents']==12000
+        ledger = owner.get(BASE+'?state=review&offset=50').json()
+        assert not ledger['items']
+        assert ledger['claim_summary'] == {'claimed':12000,'confirmed':0,'count':1}
+        assert decide(owner,fee,'approve',amount_cents=12000).json()['state']=='payable'
         report = owner.get('/api/reports/business?period=today&details=true').json()
         assert report['details']['tickets']=={'received':1,'dispatches':1,'completed':1}
 
@@ -172,7 +434,12 @@ def test_ticket_photo_and_explicit_customer_link(application):
         assert send(owner, URL, **(body | {'request_id':str(uuid4())})).status_code == 409
         contact = owner.get(URL).json()['items'][0]['contact_id']
         path = URL + '/contacts/' + contact + '/customer'
+        assert owner.get(path).json()['customer_id']
+        seed_legacy_contact(application, contact)
         assert owner.get(path).json()['customer_id'] is None
+        unlinked, = owner.get('/api/catalog/customer-directory').json()
+        assert unlinked['contact_id'] == contact and unlinked['id'] is None
+        assert unlinked['ticket_kinds'] == ['repair']
         target = send(owner, '/api/catalog/customers', display_name='样例客户', confirmed=True).json()['id']
         assert send(worker, path, customer_id=target, confirmed=True).status_code == 403
         assert send(owner, path, customer_id=target, confirmed=False).status_code == 422
@@ -180,6 +447,26 @@ def test_ticket_photo_and_explicit_customer_link(application):
             assert send(owner, path, customer_id=target, confirmed=True).status_code == 200
         assert send(owner, path, customer_id=str(uuid4()), confirmed=True).status_code == 409
         assert owner.get(path).json()['customer_id'] == target
+        assert worker.get('/api/catalog/customer-directory').status_code == 403
+        rows = owner.get('/api/catalog/customer-directory').json()
+        assert len(rows) == 1 and rows[0]['ticket_kinds'] == ['repair']
+        customer = next(row for row in rows if row['id'] == target)
+        assert customer['contacts'] == [{'id': contact, 'address': '样例花园3号', 'name': None, 'phone': None}]
+        assert customer['pending'] is None
+        directory = '/api/service-records/directory'
+        assert not send(owner, directory, kind='installation').json()['items']
+        assert send(owner, directory, kind='repair').json()['items'][0]['ticket_kinds'] == ['repair']
+        new = dict(display_name='样例新增', confirmed=True)
+        assert send(worker, path + '/new', **new).status_code == 403
+        assert send(owner, path + '/new', **new).status_code == 409
+        other = send(owner, URL, request_id=str(uuid4()), confirmed=True, create_new=True,
+                     address='样例花园4号', problem='样例报修').json()['id']
+        other_contact = next(t['contact_id'] for t in owner.get(URL).json()['items'] if t['id'] == other)
+        path = URL + '/contacts/' + other_contact + '/customer'
+        seed_legacy_contact(application, other_contact)
+        result = send(owner, path + '/new', **new).json()
+        assert owner.get(path).json()['customer_id'] == result['id']
+        assert send(owner, path + '/new', **new).status_code == 409
 
 
 def test_ticket_preserves_omitted_keywords(application, monkeypatch):

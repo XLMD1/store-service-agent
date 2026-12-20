@@ -14,7 +14,8 @@ from app.service_records.archive import (archive_receipt, contact_candidates, co
                                          find_record, phone_key, saved_archive, save_supplement)
 from app.service_records.models import ServiceAgentTask, ServiceContact, ServiceRecord, ServiceRecordDraft
 from app.service_records.router import confirm_archive, preview_archive
-from app.service_records.schemas import ArchiveConfirm, ArchivePreview, DraftFields, SupplementConfirm
+from app.service_records.customers import archive_ownership
+from app.service_records.schemas import CustomerArchiveConfirm, ArchivePreview, DraftFields, SupplementConfirm
 from app.sources.router import save_source, visible_source
 from app.task_calendar import month_range
 
@@ -104,6 +105,10 @@ def task_summary(db, user, task):
         elif task.draft_id and preview['operation_id']:
             draft = db.get(ServiceRecordDraft, task.draft_id)
             stale = not draft.archive_preview or draft.archive_preview['operation_id'] != preview['operation_id']
+            if not stale and 'work_fee.manage' in identity(db, user)['permissions']:
+                ownership = archive_ownership(db, user, db.get(ServiceContact, task.contact_id))
+                stale = draft.archive_preview.get('ownership') != digest(repr(ownership))
+                preview = preview | {'ownership': ownership}
     return {'id': task.id, 'version': task.version, 'text': task.text, **task.plan, 'state': state,
             'contact_id': task.contact_id, 'record_id': task.record_id, 'created_at': task.created_at.isoformat(),
             'contacts': contacts, 'records': records, 'more_candidates': more is not None, 'record': record,
@@ -236,7 +241,7 @@ def prepare(task_id: UUID, payload: ServiceTaskVersion, request: Request, user=D
         db.flush()
         task.draft_id = draft.id
         task.preview = task.preview | {'draft_id': draft.id}
-        if contact and 'service.confirm' in identity(db, user)['permissions']:
+        if contact and {'service.confirm','work_fee.manage'}.issubset(identity(db, user)['permissions']):
             preview = preview_archive(draft.id, ArchivePreview(version=draft.version, contact_id=task.contact_id),
                                       source, user, db)
             task.preview = task.preview | {'operation_id': preview['operation_id'], 'contact': preview['contact']}
@@ -245,7 +250,7 @@ def prepare(task_id: UUID, payload: ServiceTaskVersion, request: Request, user=D
 
 
 @router.post('/{task_id}/confirm', dependencies=[Depends(check_write)])
-def confirm(task_id: UUID, payload: ArchiveConfirm, user=Depends(current_user),
+def confirm(task_id: UUID, payload: CustomerArchiveConfirm, user=Depends(current_user),
             db=Depends(database, scope='function')):
     lock_accounts(db)
     task = task_access(db, user, task_id, lock=True)
@@ -258,6 +263,8 @@ def confirm(task_id: UUID, payload: ArchiveConfirm, user=Depends(current_user),
         if task.draft_id:
             task.receipt = confirm_archive(task.draft_id, payload, source, user, db)
         else:
+            if payload.customer_id or payload.create_customer:
+                raise HTTPException(422, 'Supplement cannot change customer')
             record = find_record(db, task.record_id, for_update=True)
             decision = SupplementConfirm(operation_id=payload.operation_id, confirmed=True,
                                          version=preview['record_version'], source_id=source.id, result=preview['content'])

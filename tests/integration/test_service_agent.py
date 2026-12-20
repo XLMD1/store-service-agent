@@ -59,6 +59,32 @@ def test_lookup_and_supplement_require_explicit_record_and_restore_after_restart
         restarted.state.engine.dispose()
 
 
+def test_agent_history_requires_customer_choice_and_preserves_manual_links(application):
+    from tests.integration.test_tickets import seed_legacy_contact
+
+    with TestClient(application) as owner:
+        login(owner)
+        original, _ = draft_path(owner, address='样例东路', phone='13800001234', problem='样例报修')
+        record = archive(owner, original)
+        seed_legacy_contact(application, record['contact_id'])
+        ids = [post(owner, '/api/catalog/customers', dict(display_name='样例同名', phone='13800001234',
+                    note=note, confirmed=True))['id'] for note in ('城东', '城西')]
+        root = '/api/service-agent/tasks'
+        task = post(owner, root, {'request_id': str(uuid4()), 'text':'样例东路又报修了，地址：样例东路，内容：漏水'})
+        path = root+'/'+task['id']
+        selected = post(owner, path+'/select', dict(version=task['version'], contact_id=record['contact_id']))
+        preview = post(owner, path+'/prepare', dict(version=selected['version']))['preview']
+        assert {x['id'] for x in preview['ownership']['customers']} == set(ids)
+        body = dict(operation_id=preview['operation_id'], confirmed=True)
+        assert owner.post(path+'/confirm', headers=csrf(owner), json=body).status_code == 409
+        chosen = dict(body, customer_id=ids[1])
+        saved = post(owner, path+'/confirm', chosen)
+        assert post(owner, path+'/confirm', chosen)['receipt'] == saved['receipt']
+        profile = owner.get('/api/tickets/customers/'+ids[1]).json()
+        assert [row['id'] for row in profile['contacts']] == [record['contact_id']]
+        assert owner.get('/api/tickets/customers/'+ids[0]).json()['contacts'] == []
+
+
 def test_new_report_creates_separate_draft_and_keeps_existing_record(application):
     with TestClient(application) as owner:
         login(owner)

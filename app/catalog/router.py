@@ -1,13 +1,14 @@
+import json
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth.router import check_write, current_user, database
-from app.auth.service import ensure_permission, identity, lock_accounts
+from app.auth.service import digest, ensure_permission, identity, lock_accounts
 from app.catalog.models import CatalogAudit, Customer, ProductModel, Warehouse
-from app.catalog.schemas import CustomerCreate, ModelCreate, ModelUpdate, WarehouseCreate, WarehouseUpdate
+from app.catalog.schemas import CustomerChange, CustomerCreate, CustomerEdit, ModelCreate, ModelUpdate, WarehouseCreate, WarehouseUpdate
 
 
 router = APIRouter(prefix='/api/catalog')
@@ -30,6 +31,8 @@ def write_catalog(db, user, kind, cls, payload, target=None):
     else:
         ensure_permission(db, user, 'catalog.manage')
     values = payload.model_dump(exclude={'confirmed', 'expected_version'}, exclude_unset=True)
+    if cls is Customer and 'note' in values:
+        values['note'] = (values['note'] or '').strip() or None
     before = None
     if target:
         row = db.scalar(select(cls).where(cls.id == str(target)).with_for_update())
@@ -68,10 +71,129 @@ def models(user=Depends(current_user), db=Depends(database, scope='function')):
     return [serialize(row) for row in db.scalars(select(ProductModel).order_by(ProductModel.name))]
 
 
+@router.get('/customer-directory')
+def customer_directory(user=Depends(current_user), db=Depends(database, scope='function')):
+    from app.inventory.models import Reservation
+    from app.service_records.models import ServiceContact, ServiceCustomerLink, ServiceRecord, Ticket
+
+    ensure_permission(db, user, 'reservation.confirm')
+    ensure_permission(db, user, 'service.read')
+    remaining = Reservation.registered_quantity - Reservation.picked_quantity - Reservation.cancelled_quantity
+    from app.operations.models import Draft
+    outbound = set(db.scalars(select(Draft.parameters['customer_id'].astext).where(
+        Draft.kind=='inventory_outbound', Draft.state=='succeeded', Draft.parameters['customer_id'].astext.is_not(None))))
+    from app.inventory.models import SaleOrder
+    parts, held = set(), set()
+    for cid, mode, lines in db.execute(select(SaleOrder.customer_id, SaleOrder.mode, SaleOrder.lines)):
+        outbound.add(cid)
+        if mode=='reserve':
+            held.add(cid)
+            if any(not line['model_id'] and line['left'] for line in lines):
+                parts.add(cid)
+    totals = (select(Reservation.customer_id, func.sum(remaining).label('pending'))
+              .group_by(Reservation.customer_id).subquery())
+    history = (select(ServiceRecord.contact_id,
+                      func.array_agg(Ticket.kind.distinct()).filter(
+                          ServiceRecord.voided.is_(False), Ticket.kind.is_not(None)).label('kinds'))
+               .outerjoin(Ticket, Ticket.record_id == ServiceRecord.id)
+               .group_by(ServiceRecord.contact_id).subquery())
+    links, kinds, unlinked = {}, {}, []
+    for cid, contact, ticket_kinds in db.execute(select(ServiceCustomerLink.customer_id, ServiceContact, history.c.kinds)
+            .select_from(ServiceContact)
+            .outerjoin(ServiceCustomerLink, ServiceContact.id == ServiceCustomerLink.contact_id)
+            .outerjoin(history, ServiceContact.id == history.c.contact_id)
+            .where(ServiceCustomerLink.customer_id.is_not(None) | history.c.contact_id.is_not(None))
+            .order_by(ServiceContact.address, ServiceContact.id)):
+        if not cid:
+            unlinked.append({'id': None, 'contact_id': contact.id, 'display_name': contact.name,
+                             'phone': contact.phone, 'address': contact.address, 'contacts': [],
+                             'pending': None, 'ticket_kinds': sorted(ticket_kinds or [])})
+            continue
+        kinds.setdefault(cid, set()).update(ticket_kinds or [])
+        links.setdefault(cid, []).append({'id': contact.id, 'address': contact.address, 'name': contact.name, 'phone': contact.phone})
+    rows = db.execute(select(Customer, totals.c.pending)
+                      .outerjoin(totals, Customer.id == totals.c.customer_id)
+                      .order_by(totals.c.pending.desc().nullslast(), Customer.display_name, Customer.id))
+    return [{**serialize(row), 'has_reservations': pending is not None or row.id in held, 'pending_parts':row.id in parts,
+             'pending': (0 if pending is None and row.id in outbound else pending), 'contacts': links.get(row.id, []),
+             'ticket_kinds': sorted(kinds.get(row.id, []))} for row, pending in rows] + unlinked
+
+
 @router.get('/customers')
 def customers(user=Depends(current_user), db=Depends(database, scope='function')):
     customer_access(db, user)
     return [serialize(row) for row in db.scalars(select(Customer).order_by(Customer.display_name, Customer.id))]
+
+
+def customer_revision(customer):
+    return digest(json.dumps(serialize(customer), sort_keys=True))
+
+
+def customer_blocker(db, cid):
+    from app.inventory.models import SaleOrder
+    if db.scalar(select(SaleOrder.id).where(SaleOrder.customer_id==cid).limit(1)):
+        return '已有要货单，需保留客户和交付记录。'
+    from app.work_fees.models import BillingEntry
+    if db.scalar(select(BillingEntry.id).where(BillingEntry.customer_id==cid).limit(1)):
+        return '已有账务记录，需保留客户和账单。'
+    from app.inventory.models import Reservation
+    from app.operations.models import Draft
+    from app.service_records.models import ServiceCustomerLink
+
+    if db.scalar(select(Draft.id).where(Draft.kind=='inventory_outbound', Draft.state=='succeeded',
+            Draft.parameters['customer_id'].astext == cid).limit(1)):
+        return '已有普通出库记录，不能删除客户。'
+    if db.scalar(select(Reservation.id).where(Reservation.customer_id == cid).limit(1)):
+        return '已有预留或提货记录，不能删除客户。'
+    if db.scalar(select(ServiceCustomerLink.contact_id).where(ServiceCustomerLink.customer_id == cid).limit(1)):
+        return '已关联服务地址，请保留有售后历史的客户。未使用的地址可先移除。'
+    if db.scalar(select(Draft.id).where(Draft.state.in_(['missing', 'ready']),
+            (Draft.parameters['customer_id'].astext == cid) |
+            Draft.parameters['opening_reservations'].contains([{'customer_id': cid}])).limit(1)):
+        return '有待处理的出库、留货或期初草稿，请先核对草稿。'
+    return None
+
+
+def customer_for_change(db, user, cid, revision):
+    lock_accounts(db)
+    ensure_permission(db, user, 'catalog.manage')
+    ensure_permission(db, user, 'reservation.confirm')
+    row = db.scalar(select(Customer).where(Customer.id == str(cid)).with_for_update())
+    if not row:
+        raise HTTPException(404, 'Customer not found')
+    if customer_revision(row) != revision:
+        raise HTTPException(409, 'Customer changed')
+    return row
+
+
+@router.patch('/customers/{customer_id}', dependencies=[Depends(check_write)])
+def edit_customer(customer_id: UUID, payload: CustomerEdit, user=Depends(current_user),
+                  db=Depends(database, scope='function')):
+    row = customer_for_change(db, user, customer_id, payload.revision)
+    before = serialize(row)
+    row.display_name = payload.display_name
+    row.phone = (payload.phone or '').strip() or None
+    row.address = (payload.address or '').strip() or None
+    if 'note' in payload.model_fields_set:
+        row.note = (payload.note or '').strip() or None
+    after = serialize(row)
+    if before != after:
+        db.add(CatalogAudit(actor_id=user.id, target_id=row.id, kind='customer_edit',
+                            changes={'before': before, 'after': after}))
+    return after
+
+
+@router.delete('/customers/{customer_id}', dependencies=[Depends(check_write)])
+def delete_customer(customer_id: UUID, payload: CustomerChange, user=Depends(current_user),
+                    db=Depends(database, scope='function')):
+    row = customer_for_change(db, user, customer_id, payload.revision)
+    if customer_blocker(db, row.id):
+        raise HTTPException(409, 'Customer in use')
+    db.add(CatalogAudit(actor_id=user.id, target_id=row.id, kind='customer_delete',
+                        changes={'before': serialize(row), 'after': None}))
+    db.delete(row)
+    db.flush()
+    return {'deleted': True}
 
 
 @router.post('/warehouses', status_code=201, dependencies=[Depends(check_write)])

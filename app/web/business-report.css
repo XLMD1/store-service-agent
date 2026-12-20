@@ -8,7 +8,8 @@
 }
 .br-tabs,#br-range:not([hidden]) { justify-content:flex-start; }
 .br-tabs button { border-color:transparent; color:var(--muted); background:transparent; }
-.br-tabs button[aria-pressed=true] { background:var(--primary); color:white; }
+.br-tabs { background:var(--wash); padding:4px; border-radius:12px; }
+.br-tabs button[aria-pressed=true] { background:var(--surface); color:var(--primary-hover); box-shadow:0 1px 5px #17394214; }
 .br-tabs button:hover:not([aria-pressed=true]),.business .br-stat:hover:not(:disabled),.business .br-rank:hover { background:var(--primary-soft); color:var(--primary); }
 #br-range:not([hidden]) { align-items:end; margin-top:16px; }
 #br-range label { display:grid; min-width:0; font-size:14px; }
@@ -25,7 +26,7 @@
 .br-rank i { grid-column:1/-1; height:5px; border-radius:5px; background:var(--primary); }
 .br-legend { font-size:14px; margin:10px 0; }
 .br-legend:before,.br-legend span:before { content:''; display:inline-block; width:10px; height:10px; border-radius:2px; background:var(--primary); margin-right:6px; }
-.br-legend span:before,.br-chart i+i { background:#0b8178; }
+.br-legend span:before,.br-chart i+i { background:#d57528; }
 .br-chart { height:145px; display:flex; align-items:stretch; border-bottom:1px solid var(--line); background:linear-gradient(var(--line) 1px,transparent 1px) 0 0 /100% 50%; }
 .br-chart small { padding-right:6px; }
 .business .br-chart button { flex:1; min-width:0; padding:0; border:0; height:100%; display:flex; align-items:end; gap:3%; background:transparent; justify-content:center; }

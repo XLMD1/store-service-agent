@@ -54,7 +54,7 @@
   }
   function preview(kind,p) {
     let required=kind==='inventory_correction'?['document_id','new_quantity','basis_note']:kind==='inventory_opening'?['warehouse_id','model_id','t0','on_hand','basis_note']:(kind==='reservation_cancel'||kind==='reservation_pickup'?['reservation_id','quantity','occurred','basis_note']:['warehouse_id','model_id',kind==='inventory_adjustment'?'on_hand':'quantity','occurred','basis_note']);
-    if(kind==='reservation_create')required.push('customer_id','basis_kind');
+    if(kind==='reservation_create')required.push('customer_id');
     const noteOptional=['inventory_inbound','inventory_outbound','reservation_create'].includes(kind);
     if(noteOptional)required=required.filter(key=>key!=='basis_note');
     const missing=required.filter(key=>p[key]===null||p[key]===undefined||p[key]==='');
@@ -92,7 +92,7 @@
       dh=p.on_hand;ds=(p.opening_reservations||[]).reduce((sum,row)=>sum+row.remaining_quantity,0);
     } else if(kind==='inventory_inbound')dh=q;
     else if(kind==='inventory_outbound')dh=-q;
-    else if(kind==='reservation_create'){find(db.customers,p.customer_id,'客户');if(!['oral','deposit','paid'].includes(p.basis_kind))fail(422,'留货依据无效');ds=q;}
+    else if(kind==='reservation_create'){find(db.customers,p.customer_id,'客户');if(p.basis_kind!=null&&!['oral','deposit','paid'].includes(p.basis_kind))fail(422,'留货依据无效');ds=q;}
     else if(kind==='reservation_cancel'||kind==='reservation_pickup'){if(q>remaining(r))fail(422,'超过该单剩余预留');ds=-q;if(kind==='reservation_pickup')dh=-q;}
     else if(kind==='inventory_adjustment')dh=p.on_hand-h;
     else if(kind==='inventory_correction') {

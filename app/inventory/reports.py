@@ -4,7 +4,7 @@ from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import Date, and_, case, cast, func, or_, select, true
 
 from app.auth.router import current_user, database
@@ -127,6 +127,23 @@ def reconciliation(warehouse_id: UUID | None = None, model_id: UUID | None = Non
                    user=Depends(current_user), db=Depends(database, scope='function')):
     ensure_permission(db, user, 'inventory.correct')
     validate_targets(db, warehouse_id, model_id)
+    return check_inventory(db, warehouse_id, model_id)
+
+
+@router.get('/alerts')
+def alerts(request: Request, user=Depends(current_user), db=Depends(database, scope='function')):
+    ensure_permission(db, user, 'inventory.correct')
+    summary = getattr(request.app.state, 'stock_alerts', None)
+    return summary if summary is not None else alert_summary(db)
+
+
+def alert_summary(db):
+    result = check_inventory(db)
+    return {'count': sum(row['consistent'] is False for row in result['items']),
+            'queried_at': result['queried_at']}
+
+
+def check_inventory(db, warehouse_id=None, model_id=None):
     ledger = select(Ledger.account_id, func.sum(Ledger.on_hand_delta).label('on_hand'),
         func.sum(Ledger.reserved_delta).label('reserved')).group_by(Ledger.account_id).subquery()
     reservations = select(Reservation.account_id, func.sum(Reservation.registered_quantity -

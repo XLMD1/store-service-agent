@@ -531,14 +531,15 @@ def test_reservation_conversation_requests_all_fields_and_resumes_in_same_task(a
     item = task['items'][0]
     assert task['state'] == 'missing'
     assert item['candidates'] == {}
-    for label in ('具体型号', '客户及地址', '实际发生日期或时刻', '留货依据类型'):
+    for label in ('具体型号', '客户及地址', '实际发生日期或时刻'):
         assert label in item['question']
     assert '本次数量' not in item['question']
+    assert '留货依据类型' not in item['question']
     assert item['draft'] is None and numbers(client, params) == (10, 3, 7)
 
-    planner.steps = [{**plan, 'id':item['id'], 'model':'示例型号A', 'customer':'示例客户甲', 'basis_kind':'oral',
+    planner.steps = [{**plan, 'id':item['id'], 'model':'示例型号A', 'customer':'示例客户甲',
                       'occurred':{'precision':'date','date':'2026-10-03'}}]
-    response = run(client, task, reply='示例型号A，客户示例客户甲，10月3日口头约定')
+    response = run(client, task, reply='示例型号A，客户示例客户甲，10月3日')
     assert response.status_code == 200, response.text
     updated = response.json()
     assert updated['id'] == task['id'] and updated['state'] == 'awaiting_confirmation'
@@ -621,7 +622,7 @@ def test_inventory_actions_explain_missing_fields_before_confirmation(applicatio
         'inventory_opening': ('建账起点', '实际盘点数量', '期初预留数量', '办理依据'),
         'inventory_inbound': ('具体库房', '具体型号', '本次数量', '实际发生日期'),
         'inventory_outbound': ('具体库房', '具体型号', '本次数量', '实际发生日期'),
-        'reservation_create': ('客户及地址', '具体型号', '本次数量', '实际发生日期', '留货依据类型'),
+        'reservation_create': ('客户及地址', '具体型号', '本次数量', '实际发生日期'),
         'reservation_pickup': ('要办理的预留单', '本次数量', '实际发生日期', '办理依据'),
         'reservation_cancel': ('要办理的预留单', '本次数量', '实际发生日期', '办理依据'),
         'inventory_adjustment': ('实际盘点数量', '实际发生日期', '办理依据'),

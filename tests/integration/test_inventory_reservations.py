@@ -68,26 +68,26 @@ def test_outbound_without_note_still_checks_t0_and_available_stock(stock):
 
 
 @pytest.mark.parametrize('extra', [{}, {'basis_note': ''}, {'basis_note': '   '}])
-def test_reservation_note_is_optional_but_basis_type_is_required(stock, extra):
+def test_reservation_requires_customer_but_not_basis_or_note(stock, extra):
     client, params = stock
     payload = {'warehouse_id': params['warehouse_id'], 'model_id': params['model_id'],
                'customer_id': params['opening_reservations'][0]['customer_id'], 'quantity': 2,
                'occurred': {'precision': 'date', 'date': '2026-10-02'}, **extra}
 
     response = client.post('/api/drafts', headers=csrf(client),
-                           json={'kind': 'reservation_create', 'parameters': payload})
+                           json={'kind': 'reservation_create', 'parameters': {**payload, 'customer_id': None}})
     assert response.status_code == 201, response.text
-    assert response.json()['missing_fields'] == ['basis_kind']
+    assert response.json()['missing_fields'] == ['customer_id']
 
     response = client.post('/api/drafts', headers=csrf(client),
-                           json={'kind': 'reservation_create', 'parameters': {**payload, 'basis_kind': 'oral'}})
+                           json={'kind': 'reservation_create', 'parameters': payload})
     assert response.status_code == 201, response.text
     draft = response.json()
     assert draft['missing_fields'] == []
     assert numbers(client, params) == (10, 3, 7)
     receipt = confirm(client, draft)
     assert receipt.status_code == 200, receipt.text
-    assert receipt.json()['reservation']['basis_kind'] == 'oral'
+    assert receipt.json()['reservation']['basis_kind'] is None
     assert confirm(client, draft).json() == receipt.json()
     assert numbers(client, params) == (10, 5, 5)
 
@@ -225,8 +225,19 @@ def test_reservation_query_and_ledger_show_real_customer_and_related_records(sto
     client,params=stock
     created=reservation(client,params,quantity=2)
     rows=client.get('/api/inventory/reservations',params={'q':'示例客户甲'}).json()
+    assert {row['is_opening']: row['reserved_on'] for row in rows} == {True: None, False: '2026-10-02'}
     assert len(rows)==2 and any(row['id']==created['reservation']['id'] for row in rows)
     assert all(row['customer']['display_name']=='示例客户甲' for row in rows)
+    cid = rows[0]['customer']['id']
+    profile = client.get('/api/tickets/customers/' + cid).json()
+    assert profile['delete_blocker']
+    assert client.request('DELETE', '/api/catalog/customers/' + cid, headers=csrf(client),
+                          json={'confirmed': True, 'revision': profile['revision']}).status_code == 409
+    assert client.get('/api/inventory/reservations',params={'customer_id':cid}).json()==rows
+    assert not client.get('/api/inventory/reservations',params={'customer_id':'00000000-0000-0000-0000-000000000000'}).json()
+    customers = client.get('/api/catalog/customer-directory').json()
+    assert next(c['has_reservations'] for c in customers if c['id']==cid)
+    assert next(c['pending'] for c in customers if c['id']==cid)==sum(row['remaining_quantity'] for row in rows)
     ledger=client.get('/api/inventory/ledger',params={k:params[k] for k in ['warehouse_id','model_id']})
     assert ledger.status_code==200 and len(ledger.json())==2
     assert any(row['kind']=='reserve' and row['reservation_id']==created['reservation']['id'] for row in ledger.json())

@@ -13,7 +13,7 @@ MOVEMENT_KINDS = {'inventory_outbound': 'outbound', 'reservation_create': 'reser
                   'reservation_cancel': 'cancel', 'reservation_pickup': 'pickup'}
 
 
-def movement_preview(db, kind, params, *, locking=False, expected_versions=None):
+def movement_preview(db, kind, params, *, locking=False, expected_versions=None, order_id=None):
     selected = None
     context = params
     if kind in ['reservation_cancel', 'reservation_pickup']:
@@ -25,12 +25,19 @@ def movement_preview(db, kind, params, *, locking=False, expected_versions=None)
         selected = db.get(Reservation, params['reservation_id'])
         if not selected:
             raise HTTPException(422, 'Select an existing reservation')
+        from app.operations.models import Operation
+        linked = db.scalar(select(Operation.result['sale_id'].astext).join(
+            InventoryDocument, InventoryDocument.operation_id == Operation.id).where(
+            InventoryDocument.reservation_id == selected.id, InventoryDocument.kind == 'reserve'))
+        if linked != order_id:
+            raise HTTPException(409, '请从要货单办理提货或取消')
         account = db.get(InventoryAccount, selected.account_id)
         context = {**params, 'warehouse_id': account.warehouse_id, 'model_id': account.model_id}
     missing, account, warehouse, model, versions = stock_event_context(
         db, context, locking=locking, expected_versions=expected_versions, basis_required=kind not in ('inventory_outbound', 'reservation_create'))
     if kind == 'reservation_create':
-        missing += [key for key in ['customer_id', 'basis_kind'] if params[key] is None]
+        if params['customer_id'] is None:
+            missing.append('customer_id')
     if missing:
         return missing, None, versions
     if selected:
@@ -45,6 +52,10 @@ def movement_preview(db, kind, params, *, locking=False, expected_versions=None)
     customer = None
     if kind in ['inventory_outbound', 'reservation_create'] and quantity > before['available']:
         raise HTTPException(422, 'Quantity exceeds available stock')
+    if kind == 'inventory_outbound' and params.get('customer_id'):
+        customer = db.get(Customer, params['customer_id'], with_for_update=locking)
+        if not customer:
+            raise HTTPException(422, '请重新选择要货客户。')
     if kind == 'inventory_outbound':
         after['on_hand'] -= quantity
     elif kind == 'reservation_create':
@@ -69,8 +80,8 @@ def movement_preview(db, kind, params, *, locking=False, expected_versions=None)
         'customer': {'id': customer.id, 'display_name': customer.display_name} if customer else None}, versions
 
 
-def apply_movement(db, user, op, draft, params):
-    missing, preview, versions = movement_preview(db, draft.kind, params, locking=True, expected_versions=op.target_versions)
+def apply_movement(db, user, op, draft, params, *, order_id=None):
+    missing, preview, versions = movement_preview(db, draft.kind, params, locking=True, expected_versions=op.target_versions, order_id=order_id)
     if missing or versions != op.target_versions:
         raise HTTPException(409, 'Target changed; preview again')
     account = db.scalar(select(InventoryAccount).where(
@@ -109,6 +120,10 @@ def apply_movement(db, user, op, draft, params):
         'occurred': occurred, 'registered_at': stamp.isoformat(), 'actor_id': user.id,
         'balance': balance_result(db, db.get(Warehouse, account.warehouse_id), db.get(ProductModel, account.model_id), account),
         'reservation': reservation_result(db, selected) if selected else None, 'ledger_ids': [ledger.id]}
+    if draft.kind == 'inventory_outbound' and preview['customer']:
+        receipt['customer'] = preview['customer']
+    if order_id:
+        receipt['sale_id'] = order_id
     op.state, op.confirmed_at, op.result, draft.state = 'succeeded', stamp.isoformat(), receipt, 'succeeded'
     db.flush()
     return receipt

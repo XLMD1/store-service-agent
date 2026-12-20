@@ -1,0 +1,76 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>门店助手 · 工费与客户账单审查</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eaf0f6;color:#172e49;font:15px/1.65 "Microsoft YaHei",sans-serif}section{max-width:800px;margin:24px auto;background:white;padding:40px 46px;box-shadow:0 4px 20px #19334f10}header{display:flex;justify-content:space-between;color:#285a9f;font-weight:700;font-size:13px;letter-spacing:1px;border-bottom:2px solid #285a9f;padding-bottom:10px}h1{font-size:28px;line-height:1.3;margin:22px 0 14px}h2{font-size:18px;margin:19px 0 7px}p,ul,ol{margin:7px 0}li{margin:4px 0}ul,ol{padding-left:21px}aside{padding:12px 16px;background:#e9f3ff;border-left:4px solid #3266aa;margin:15px 0}aside.r{background:#fff1eb;border-color:#c44920}b{color:#164b86}table{width:100%;border-collapse:collapse;text-align:left;line-height:1.55;font-size:14px}td,th{border-bottom:1px solid #d9e2ec;padding:8px 7px;vertical-align:top}th{background:#edf3f9}td:first-child{font-weight:700;width:21%}footer{margin-top:16px;color:#506782;font-size:12px;overflow-wrap:anywhere}small{color:#506782}a{color:#215ba1}button{position:fixed;right:20px;bottom:20px;background:#214e8e;color:white;border:0;border-radius:8px;padding:12px 18px;cursor:pointer}@media(max-width:620px){section{padding:18px;margin:10px auto}body,td,th{font-size:14px}h1{font-size:23px}button{position:static}}@page{size:A4;margin:15mm 16mm}@media print{body{background:white;font-size:14px;print-color-adjust:exact;-webkit-print-color-adjust:exact}button{display:none}section{margin:0;padding:0;box-shadow:none;break-after:page}section:last-of-type{break-after:auto}tr,aside{break-inside:avoid}}
+</style><body><button onclick="window.print()">打印 / 保存 PDF</button>
+<section><header>门店助手　业务审查<span>2026.12.15　/　01</span></header>
+<h1>工费与客户账单，哪些数字能用于对账？</h1>
+<small>当前工作区 · 基线 f5bc7ae 及本地修改　｜　老板、师傅、客户业务　｜　隔离样例</small>
+<aside><b>结论</b>　师傅工费可逐笔申报、核定和整笔结算。部分抵扣、异常结算和跨月核对仍须人工复核。客户侧能核对货物数量，目前不能计算欠款、预收余额、营业额或利润。</aside>
+<h2>老板今天能查到什么</h2>
+<table><tr><th>经营问题</th><th>当前能力与边界</th></tr>
+<tr><td>还欠师傅多少</td><td>工费台账查“待付”，不填日期可看当前全部已核定待付。未审核申报单列，部分已扣款要另核，不能直接照总额打款。</td></tr>
+<tr><td>本月付了多少</td><td>经营报表按结算日期看门店已付，代收抵扣另列。工费台账日期筛选按工作日，不能直接拿两处同月数字相减。</td></tr>
+<tr><td>谁还没提货</td><td>客户管理 → 要货客户 → 仅看待提客户。详情提供预留、已提、取消、剩余数量及原单流水。已提完或全取消也保留业务历史。</td></tr>
+<tr><td>谁欠多少货款</td><td>无法回答。缺少逐单成交金额、实收、退款及收款分配。“全款”是登记依据，不能作为到账凭证。</td></tr>
+<tr><td>上门赚了多少</td><td>已知部分人工成本。未形成完整客户收费、配件成本与收款账，不能用工费倒算客户收费或毛利。</td></tr></table>
+<h2>先处理这三件事</h2>
+<ol><li><b>先防错付。</b> 逐笔核实“师傅申报已扣”及其代收凭据。对差额单暂缓整笔结算，独立登记实际已付和待核余额。</li><li><b>先定货款规则。</b> 确认按订单、交付还是其他约定形成应收。保留独立收款依据，旧预留不自动生成欠款。</li><li><b>先做可追溯明细。</b> 再做批量结算、月度对账单和 AI 分析，保证每个汇总金额都能点回原单。</li></ol>
+<h2>审查范围</h2>
+<p>核对需求、权限、页面、接口、数据表、经营统计和自动化用例。67 项仓库集成测试通过，另用 1 项组合接口复现和 1 项双角色浏览器复现验证当前行为。复现成功包含问题被触发，不代表全部业务合格。</p>
+<footer>未读取门店真实流水，未核对银行、现金或微信支付凭证，未测试门店已安装版本。本文金额均为虚构样例，结论仅针对当前工作区。</footer></section>
+<section><header>01　师傅申报与老板结算<span>操作与证据　/　02</span></header>
+<h1>工费流程可用，差额结算最容易出错</h1>
+<h2>实际操作路径</h2>
+<ol><li>老板在工作工单安排上门，按参与师傅分别生成待申报记录。再次派工会新增安排，原记录保留。</li>
+<li>师傅在工单回填结果时可勾选“同时申报本次工费”。也可从“工费台账 → 待申报 → 查看”填报。只有口头安排且没有原单时，才用“补报口头安排的工作”。</li>
+<li>老板从工作台“待审核工费”进入，核对项目、日期、申报额、已扣和实际应付。核定与申报不一致须写原因。确认后进入待付。</li>
+<li>线下付款或核实全额抵扣后，老板登记结算日和依据。已结单需先更正为待付，再更正金额或重新登记。工单完工不会自动结算。</li></ol>
+<aside class="r"><b>高风险实测　10 元差额被记作 310 元已扣</b><br>师傅在手机宽度页面补报安装，数量 2，本项总额 310 元，申报已扣 10 元。老板在桌面核定 310 元，选“已从代收款扣除”，填代收 500 元、交回 490 元并确认。系统接受并在师傅端汇总已扣 310 元。若这笔代收仅对应此单且差额全为工费，实际抵扣为 10 元，剩余 300 元在待付中消失。此例不代表门店已发生损失。</aside>
+<h2>应保留的控制</h2>
+<p>金额按整数分存储。每次工作每位师傅各一条工费，师傅只看本人，核定前可修订。老板独有核定和结算权限。重复请求、版本冲突和并发结算有保护，更正可追溯。师傅申报已扣是待核实信息，不应直接冲减应付。</p>
+<h2>优先修复</h2>
+<table><tr><th>优先级</th><th>处理建议与验收条件</th></tr>
+<tr><td>P0　金额冲突</td><td>维持整笔模式时，代收与交回均已知且差额不等于本单应付，禁止整笔抵扣。跨单收款须先分配。已申报扣款时，登记门店已付前必须说明核对结果。旧单未知金额仍可凭核实依据登记，不将未知当零。</td></tr>
+<tr><td>P0　未来日期</td><td>接口接受 2099 年工作及付款日期。未来支付会立即移出待付。限制实际工作日和结算日至北京时间今天，保留未来预约。结算早于工作日需核实预付或纠错。</td></tr></table>
+<footer>代码定位　app/work_fees/schemas.py 47–120 · service.py 69–127 · router.py 119–220 · app/web/work-fees.js 253–294、367–384 · app/web/tickets.js 386–399</footer></section><section><header>02　工费对账与经营报表<span>异常清单　/　03</span></header>
+<h1>把“哪天干的”和“哪天付的”分开</h1>
+<aside><b>跨月复现</b>　11 月 11 日工作，12 月 2 日登记已扣 310 元。按 12 月 2 日查询工费台账，已扣为 0 元。经营报表当日已扣为 310 元。两处按不同日期归集，不能据此认定漏账。建议两页都能切换日期口径，导出时标出筛选范围。</aside>
+<table><tr><th>优先级与证据</th><th>当前表现</th><th>建议与验收</th></tr>
+<tr><td>P1　实测<br>重复补报</td><td>同一师傅以不同请求号提交完全相同的补报，两笔均进入待核对。同请求重试保护覆盖不到这种情况。</td><td>按师傅、日期、地址、项目、原单号提示相似单。可跳转原单，确有二次上门时允许说明后保留。</td></tr>
+<tr><td>P1　实测<br>待申报漏查</td><td>已派工但无实际工作日，按安排当天筛选待申报得到空列表。清空日期后可见。</td><td>待申报使用安排日并标注；无安排日单列。旧安排取消或改派需提供关闭原因，避免长期挂账。</td></tr>
+<tr><td>P1　实测<br>零元与超扣</td><td>核定 0 元仍为待付，结算被拒。申报 60 元、声称已扣 80 元可提交。</td><td>新增“无需支付”终态，保留原因。超额扣款显著提示并转人工核实，不能默默计入结清。</td></tr>
+<tr><td>P1　代码<br>审核分歧</td><td>未见退回补充、驳回或撤销误报流程。师傅核定前可改；核定后老板能调金额，难以解释原工作项目或日期填错。</td><td>增加退回原因、待补充队列、重提版本与作废留痕。核定后更正工作事实须保留前后值，已结算需先处理结算影响。</td></tr>
+<tr><td>P1　代码<br>账期及离职</td><td>旧单补录起始日逐单输入。师傅下拉只列启用账号，停用人员的历史仍在全店账内。已结更正可改变过去的报表。</td><td>区分可派工人员和历史查询人员。记录每位师傅上次核对截止日、未结转入和差异。月结后更正显示原账与调整。</td></tr>
+<tr><td>P2　实测与代码<br>阅读成本</td><td>数量 2、金额 310 仍合计 310。状态筛选也限制汇总，其他卡片会显示 0。已付行仍显示“应付”。</td><td>改为“本项合计，不再乘数量”，实时预览总额。分列申报、核定、已结、剩余，区分未纳入筛选与真实零元。</td></tr></table>
+<p><b>统计提醒</b>　经营报表按工作安排编号去重，多人同次上门算一次，各师傅各算一次。再次派工产生新安排。建议标明“申报涉及的上门次数”，与工单数、完工数分列。</p>
+<footer>代码定位　app/work_fees/router.py 58–116、143–189 · app/business_report.py 89–114、136–149 · app/web/business-report.js 134–148、206 · app/web/work-fees.js 151–205</footer></section>
+<section><header>03　要货客户与售后收费<span>设计建议　/　04</span></header>
+<h1>客户要核对两件事，货还剩多少，钱还差多少</h1>
+<p>当前客户详情可追踪预留和服务地址。留货减少可售，提货减少在库和预留，取消只释放预留。普通出库没有结构化客户和成交金额，不能把所有出库都算作销售。库存对账也无法替代货款对账。</p>
+<aside><b>建议样例，尚未实现</b>　客户订 3 台，每台 2,000 元，预付 1,000 元，提走 2 台，取消余下 1 台。假设按交付形成应收、预付款全部用于本单且没有其他费用，交付金额 4,000 元，已抵 1,000 元，尚欠 3,000 元。待提已为 0，仍有欠款。若尚未交付，预收款应单独列示。</aside>
+<h2>建议的门店操作</h2>
+<table><tr><th>入口</th><th>应提供的业务动作和约束</th></tr>
+<tr><td>客户详情 → 对账</td><td>沿用一份客户资料。分为货物、货款、安装维修收费三个视图。显示期初未结、本期新增、本期已核销、退货折让、期末未结、未分配预收。支持期间、未结、原单筛选。</td></tr>
+<tr><td>留货与直接销售</td><td>沿用留货入口，可填约定单价、数量、折扣和收款依据。直接销售需选客户或明确现销，内部领用、调拨和盘点不生成应收。未核实价格标“待补”，不能按零成交。</td></tr>
+<tr><td>收款与分配</td><td>收款记录金额、日期、方式、经办人、凭据和唯一编号。一笔收款可分到多单，一单可分次收款。总分配不得超过实收和可核销余额。多收须留作预收或单独退款。</td></tr>
+<tr><td>提货与退货</td><td>按确认的时点生成应收明细。取消未提不等于退款；实际退货、商品入库、冲减应收、退回现金分别留痕，不能重复入库或退款。原记录保留。</td></tr>
+<tr><td>售后与代收</td><td>工单独立记录客户应付的上门费、材料费、保内免收及实收。师傅代收关联客户收款和交回记录，再按核实金额抵扣工费。客户付款只记一次，交回不再算收入。</td></tr></table>
+<h2>权限与旧账</h2>
+<p>现有库存读取权限允许师傅查询预留中的客户联系方式、地址、依据和备注。符合现有查询设计，但新增欠款、成交价、凭证应单独授权。建议老板看全店，师傅只登记本人代收及查看本人核对结果。旧“全款”“定金”标签、备注不自动转金额。先按客户核对期初余额及截止日，避免旧单重复入账。</p>
+<footer>代码定位　app/inventory/models.py 28–64 · service.py 18–26 · router.py 58–115 · app/operations/schemas.py 68–85 · app/auth/service.py 19–25 · app/web/movements.js 2–6 · app/business_analysis.py 92–93</footer></section><section><header>04　实施顺序与验收<span>决策建议　/　05</span></header>
+<h1>先堵错付，再补客户收款，最后做月结</h1>
+<h2>第一阶段　现有工费安全修正</h2>
+<p>先沿用每人每单整笔结清。增加扣款矛盾拦截、已扣复核、实际日期限制、零元终态、重复补报提示和退回。先只读列出已有差额、未来日期、长期待申报、疑似重复单，由老板逐笔确认，不批量改旧账。</p>
+<h2>第二阶段　把客户货款接到现有业务</h2>
+<p>客户详情增加对账入口。先支持应收、收款、分配、退款、预收和按客户导出。金额统一用整数分，原单、客户、操作人、业务日、录入时间、请求号、凭据可追溯。后端在同一事务校验权限、原单版本和可用余额。所有正式写入人工确认，重复提交不得增加余额。</p>
+<h2>第三阶段　按实际需要扩展结算</h2>
+<p>若门店经常部分支付或部分抵扣，再将一笔工费拆成多条结算明细。剩余应付等于核定金额减有效已付、减有效已扣。支持逐笔分配的批量支付及撤销冲正，避免用“改小核定金额”伪装部分结算。按师傅、客户分别生成可打印对账单，客户外发版不展示师傅报酬或内部备注。</p>
+<h2>上线前必须走通的样例</h2>
+<table><tr><th>场景</th><th>预期结果</th></tr>
+<tr><td>工费部分扣款</td><td>310 元扣 10 元，整笔模式禁止直接结清；分笔模式显示余 300 元。再付 300 元才结清。</td></tr>
+<tr><td>跨月与更正</td><td>上月工作、本月支付分别归期。冲正后可查原付款和调整，历史对账单能解释变化。</td></tr>
+<tr><td>多人和重试</td><td>同次两人分别核定；并发重复支付只有一次生效。口头补报和原派单相似时提示复核。</td></tr>
+<tr><td>客户预收与退款</td><td>部分提货、取消余货、已提退货、退回预收分别核对数量和金额。全取消不能自动认定已退款。</td></tr>
+<tr><td>客户对账</td><td>同名不同客户不串账；一款多单和一单多款均可还原；旧单未知金额不显示已结。师傅不可读取全店余额和他人工费。</td></tr>
+<tr><td>经营分析</td><td>本地汇总与原单逐笔相符后再向 AI 提供脱敏汇总。无完整数据时明确缺项，不从提货量、标签或工费推断收入。</td></tr></table>
+<footer>审查依据　PRD FR-13、AC-39～44、架构 §8.5。测试范围　tests/integration 下的 test_work_fees、test_business_report、test_inventory_reservations、test_inventory_reports、test_tickets，另含本次隔离样例。优先级为工程建议，未改变现行业务规则。</footer></section></body></html>

@@ -13,7 +13,9 @@ from app.auth.service import identity, now
 from app.catalog.models import ProductModel, Warehouse
 from app.inventory.models import InventoryAccount as Account, InventoryDocument as Document
 from app.service_records.models import ServiceRecord, Ticket
+from app.billing import customer_balances, customer_rows, customer_metrics
 from app.work_fees.models import WorkerFee as Fee, WorkOrder
+from app.work_fees.service import payments, remaining
 
 router = APIRouter()
 ZONE = ZoneInfo('Asia/Shanghai')
@@ -86,32 +88,44 @@ def service(db, start, end, filters=()):
     ).where(ServiceRecord.voided.is_(False), *filters)).mappings().one()
 
 
-def fee_dates(start, end):
-    worked = Fee.worked_on.between(start, end) & (Fee.state != 'assigned')
-    settled = Fee.settlement['occurred_on'].astext.between(start.isoformat(), end.isoformat())
-    return worked, settled & Fee.state.in_(['paid', 'deducted'])
+def fee_rows(db, start, end, filters=(), outstanding=False):
+    worked = Fee.worked_on.between(start, end) & Fee.state.not_in(['assigned', 'cancelled', 'returned'])
+    include = worked | Fee.settlement['occurred_on'].astext.is_not(None)
+    if outstanding:
+        include |= Fee.state == 'payable'
+    query = (select(Fee, WorkOrder.kind, User.username, worked).join(WorkOrder, Fee.work_id == WorkOrder.id)
+             .join(User, Fee.worker_id == User.id).where(include, *filters).order_by(Fee.worked_on.desc(), Fee.id))
+    for fee, kind, username, in_period in db.execute(query):
+        parts = [{'day': p['occurred_on'], 'action': p['action'], 'amount': p['amount_cents']}
+                 for p in payments(fee.settlement) if start.isoformat() <= p['occurred_on'] <= end.isoformat()]
+        if in_period or parts or (outstanding and fee.state == 'payable'):
+            yield dict(id=fee.id, work_id=fee.work_id, worker_id=fee.worker_id, username=username,
+                       worked_on=fee.worked_on, state=fee.state, kind=kind, worked=bool(in_period),
+                       confirmed_cents=fee.confirmed_cents, remaining_cents=remaining(fee),
+                       settled=bool(parts), settled_on=parts[-1]['day'] if parts else None, payments=parts)
 
 
 def fees(db, start, end, filters=()):
-    worked, settled = fee_dates(start, end)
-    jobs = func.count(Fee.work_id.distinct())
-    return db.execute(select(
-        jobs.filter(worked).label('jobs'),
-        jobs.filter(worked & (WorkOrder.kind == 'installation')).label('installation'),
-        jobs.filter(worked & (WorkOrder.kind == 'repair')).label('repair'),
-        func.count().filter(worked & (Fee.state == 'review')).label('review_count'),
-        total(Fee.confirmed_cents, worked).label('confirmed_cents'),
-        total(Fee.confirmed_cents, worked & (Fee.state == 'payable')).label('payable_cents'),
-        total(Fee.confirmed_cents, settled & (Fee.state == 'paid')).label('paid_cents'),
-        total(Fee.confirmed_cents, settled & (Fee.state == 'deducted')).label('deducted_cents'),
-    ).select_from(Fee).join(WorkOrder, Fee.work_id == WorkOrder.id).where(*filters)).mappings().one()
+    rows = list(fee_rows(db, start, end, filters))
+    worked = [r for r in rows if r['worked']]
+    jobs = {r['work_id']: r['kind'] for r in worked}
+    return dict(jobs=len(jobs), installation=list(jobs.values()).count('installation'),
+                repair=list(jobs.values()).count('repair'), review_count=sum(r['state']=='review' for r in worked),
+                confirmed_cents=sum(r['confirmed_cents'] or 0 for r in worked),
+                payable_cents=sum(r['remaining_cents'] for r in worked),
+                **{action+'_cents': sum(p['amount'] for r in rows for p in r['payments'] if p['action']==action)
+                   for action in ('paid','deducted')})
+
+
+def outstanding_amount(db, filters=()):
+    return sum(remaining(f) for f in db.scalars(select(Fee).where(Fee.state == 'payable', *filters)))
 
 
 def snapshot(db):
     on_hand, reserved = db.execute(select(func.sum(Account.on_hand), func.sum(Account.reserved))).one()
     return {'inventory': None if on_hand is None else {
                 'on_hand': on_hand, 'reserved': reserved, 'available': on_hand - reserved},
-            'payable_cents': db.scalar(select(total(Fee.confirmed_cents, Fee.state == 'payable')))}
+            'payable_cents': outstanding_amount(db)}
 
 
 def breakdown(db, start, end):
@@ -133,20 +147,14 @@ def breakdown(db, start, end):
         archived.label('archived'), serviced.label('serviced'), imprecise.label('imprecise_dates')
     ).where(ServiceRecord.voided.is_(False), archived | serviced).order_by(ServiceRecord.archived_at.desc())
     ).mappings().all()
-    worked, settled = fee_dates(start, end)
-    rows = db.execute(select(
-        Fee.id, Fee.work_id, WorkOrder.kind, Fee.worker_id, User.username, Fee.worked_on, Fee.state,
-        Fee.confirmed_cents, Fee.settlement['occurred_on'].astext.label('settled_on'),
-        worked.label('worked'), settled.label('settled')
-    ).select_from(Fee).join(WorkOrder, Fee.work_id == WorkOrder.id).join(User, Fee.worker_id == User.id)
-        .where(worked | settled | (Fee.state == 'payable')).order_by(Fee.worked_on.desc(), Fee.id)).mappings().all()
+    rows = list(fee_rows(db, start, end, outstanding=True))
     workers = {}
     for row in rows:
-        if row.worked:
-            worker = workers.setdefault(row.worker_id, {'id': row.worker_id, 'name': row.username,
-                                                         'jobs': 0, 'confirmed_cents': 0})
+        if row['worked']:
+            worker = workers.setdefault(row['worker_id'], {'id': row['worker_id'], 'name': row['username'],
+                                                           'jobs': 0, 'confirmed_cents': 0})
             worker['jobs'] += 1
-            worker['confirmed_cents'] += row.confirmed_cents or 0
+            worker['confirmed_cents'] += row['confirmed_cents'] or 0
 
     days = (end - start).days + 1
     step = ceil(days / 31)
@@ -168,8 +176,10 @@ def breakdown(db, start, end):
                 tickets['dispatches'] += event['action'] == 'scheduled'
                 tickets['completed'] += event['action'] == 'done'
     return {'tickets': tickets, 'stock': stock, 'records': records, 'balances': balances, 'trend': trend,
-            'fees': [row for row in rows if row.worked or row.settled],
-            'outstanding': [row for row in rows if row.state == 'payable'],
+            'customer_balances':list(customer_balances(db,end)),
+            'bills': customer_rows(db,start,end),
+            'fees': [row for row in rows if row['worked'] or row['settled']],
+            'outstanding': [row for row in rows if row['state'] == 'payable'],
             'workers': sorted(workers.values(), key=lambda r: (-r['jobs'], r['name'])),
             'models': sorted(models.values(), key=lambda r: (-r['quantity'], r['name']))}
 
@@ -195,7 +205,7 @@ def business_report(period: Period = 'today', start: date | None = None, end: da
         coverage, stock = inventory(db, first, last, combinations)
         result[key] = {'start': first, 'end': last, 'days': (last - first).days + 1,
                        'unfinished': last == today, 'coverage': coverage,
-                       'metrics': {**stock, **service(db, first, last), **fees(db, first, last)}}
+                       'metrics': {**stock, **service(db, first, last), **fees(db, first, last), **customer_metrics(db,first,last)}}
     for name, value in result['current']['metrics'].items():
         base = result['previous']['metrics'][name]
         if name in stock and any(result[key]['coverage'] != 'covered' for key in ('current', 'previous')):
@@ -204,5 +214,7 @@ def business_report(period: Period = 'today', start: date | None = None, end: da
             delta = value - base
             result['changes'][name] = {'delta': delta, 'percent': round(delta * 100 / base, 2) if base > 0 else None}
     if details:
+        from app.billing import sales_totals
+        result['sales'] = sales_totals(db,*current)
         result['details'] = breakdown(db, *current)
     return result
