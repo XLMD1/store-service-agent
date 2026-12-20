@@ -5,14 +5,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 
 from app.auth.models import User
 from app.auth.router import check_write, current_user, database
 from app.auth.service import digest, ensure_permission, lock_accounts
 from app.service_records.models import (ServiceContact, ServiceRecord, ServiceRecordDraft, ServiceRecordRevision,
-                                        ServiceRecordSupplement)
-from app.service_records.schemas import ArchiveSearch, DraftFields, RevisionConfirm, SupplementConfirm
+                                        ServiceRecordSupplement, Ticket)
+from app.service_records.schemas import ArchiveSearch, DirectorySearch, DraftFields, RevisionConfirm, SupplementConfirm
+from app.work_fees.models import WorkerFee, WorkOrder
 from app.sources.access import source_visible_to
 from app.sources.models import Source
 from app.sources.router import visible_source
@@ -64,6 +65,68 @@ def saved_archive(db, draft):
 def archive_receipt(record):
     return {'id': record.id, 'contact_id': record.contact_id, 'operation_id': record.operation_id,
             'archived_at': record.archived_at.astimezone(UTC).isoformat()}
+
+
+@router.post('/directory', dependencies=[Depends(check_write)])
+def directory(payload: DirectorySearch, user=Depends(current_user), db=Depends(database, scope='function')):
+    ensure_permission(db, user, 'service.read')
+    contact, record = ServiceContact, ServiceRecord
+    fields = record.fields
+    q = normalize('NFKC', payload.q).strip()
+    worker = payload.worker_name.strip()
+    model = normalize('NFKC', payload.model).strip()
+    code = normalize('NFKC', payload.error_code).strip()
+    if '\x00' in q + worker + model + code:
+        raise HTTPException(422, 'Invalid query')
+    query = select(record.id.label('rid'), record.contact_id, record.archived_at).join(
+        contact, contact.id == record.contact_id)
+    if payload.kind:
+        query = query.join(Ticket, Ticket.record_id == record.id).where(
+            Ticket.kind == payload.kind, record.voided.is_(False))
+    if q:
+        matches = [contact.address_key.contains(address_key(q), autoescape=True),
+                   contact.name.icontains(q, autoescape=True)]
+        matches.extend(fields[key].astext.icontains(q, autoescape=True)
+                       for key in ('model', 'error_code', 'problem'))
+        if phone_key(q):
+            matches.append(contact.phone_key == phone_key(q))
+        elif re.fullmatch('[0-9]{4}', q):
+            matches.append(contact.phone_key.endswith(q))
+        query = query.where(or_(*matches))
+    if model:
+        query = query.where(fields['model'].astext.icontains(model, autoescape=True))
+    if code:
+        query = query.where(func.lower(func.trim(fields['error_code'].astext)) == code.lower())
+    if payload.repair_date:
+        query = query.where(fields['repair_date_precision'].astext == 'day',
+                            fields['repair_date'].astext == payload.repair_date.isoformat(),
+                            fields['uncertain_fields'].contains(['repair_date']).is_not(True))
+    if worker or payload.mine:
+        if worker:
+            ensure_permission(db, user, 'work_fee.manage')
+        if payload.mine:
+            ensure_permission(db, user, 'work_fee.report')
+        worker_match = User.id == user.id if payload.mine else User.username == worker
+        linked = (select(WorkOrder.id).join(WorkerFee, WorkerFee.work_id == WorkOrder.id)
+                  .join(User, User.id == WorkerFee.worker_id)
+                  .where(WorkOrder.service_record_id == record.id, worker_match))
+        query = query.where(linked.exists())
+    latest = query.distinct(record.contact_id).order_by(record.contact_id, record.archived_at.desc(), record.id).subquery()
+    rows = db.execute(select(contact, record).select_from(latest).join(contact, latest.c.contact_id == contact.id)
+                      .join(record, latest.c.rid == record.id).order_by(latest.c.archived_at.desc(), latest.c.rid)
+                      .offset(payload.offset).limit(PAGE_SIZE + 1)).all()
+    kinds = {}
+    if rows:
+        for cid, kind in db.execute(select(record.contact_id, Ticket.kind)
+                .join(Ticket, Ticket.record_id == record.id)
+                .where(record.contact_id.in_([c.id for c, _ in rows[:PAGE_SIZE]]),
+                       record.voided.is_(False)).distinct().order_by(Ticket.kind)):
+            kinds.setdefault(cid, []).append(kind)
+    return {'items': [{**contact_summary(c), 'archived_at': r.archived_at.isoformat(), 'voided': r.voided,
+                       'ticket_kinds': kinds.get(c.id, []),
+                       'summary': {k: r.fields.get(k) for k in ('problem', 'model', 'error_code', 'uncertain_fields')}}
+                      for c, r in rows[:PAGE_SIZE]],
+            'next_offset': payload.offset + PAGE_SIZE if len(rows) > PAGE_SIZE else None}
 
 
 @router.post('/search', dependencies=[Depends(check_write)])

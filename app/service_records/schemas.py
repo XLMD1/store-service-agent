@@ -96,11 +96,34 @@ class ArchiveConfirm(BaseModel):
         return value
 
 
+class CustomerArchiveConfirm(ArchiveConfirm):
+    customer_id: UUID | None = None
+    create_customer: bool = Field(default=False, strict=True)
+
+    @model_validator(mode='after')
+    def one_customer_action(self):
+        if self.customer_id and self.create_customer:
+            raise ValueError('Choose only one customer action')
+        return self
+
+
 class ArchiveSearch(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     q: str = Field(min_length=1, max_length=500)
     offset: int = Field(default=0, ge=0, strict=True)
+
+
+class DirectorySearch(BaseModel):
+    model: str = Field(default='', max_length=100)
+    error_code: str = Field(default='', max_length=100)
+    kind: Literal['repair', 'installation'] | None = None
+    model_config = ConfigDict(extra='forbid')
+    q: str = Field(default='', max_length=500)
+    offset: int = Field(default=0, ge=0, strict=True)
+    repair_date: date | None = None
+    worker_name: str = Field(default='', max_length=100)
+    mine: bool = False
 
 
 class SupplementConfirm(ArchiveConfirm):

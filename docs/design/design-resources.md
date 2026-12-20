@@ -1,6 +1,304 @@
 # 门店助手 · 设计资源与页面规范（AI阅读版）
 
-版本：V1.57 · 整理日期：2026-12-12 · 工作台采用 B 版，其余页面沿用 C 方向。
+版本 V2.01 · 整理日期 2026-12-20 · 正式页面采用浅色顶栏，业务表单沿用 C 方向。
+
+### 最近业务与待我处理 · home · V2.01
+
+2026-12-20 已部署到本机 8002。最近业务与业务中心复用同一查询，按业务日期倒序取最近 5 笔，可跨月。点击记录打开原单，查看全部定位到最新一笔所在日期。纯查询和未提交草稿不计入业务。
+
+待我处理按权限展示。老板查看待审核工费和待安排工单，师傅查看本人待上门工单，工费状态保留在顶部概况。两端均可查看有权限处理的手工草稿和智能任务。
+
+隔离样例已核对老板和师傅在 1440、1024、390、320 像素宽度下的记录顺序、空状态、待办筛选和详情返回。手机宽度使用浏览器模拟，门店真机待验收。
+
+[打开工作台](http://127.0.0.1:8002/#home) · [业务中心](http://127.0.0.1:8002/#task-center) · [老板电脑](qa/home-activity/owner-1440.jpg) · [老板手机](qa/home-activity/owner-390.jpg) · [师傅电脑](qa/home-activity/worker-1440.jpg)
+
+### 业务中心 · task-center / m1-pending · V2.00
+
+2026-12-20 已部署到本机 8002，隔离样例核对通过。工作台顶栏的业务中心默认显示今天。电脑左侧月历、右侧时间轴，手机点「选日期」展开日历。点「昨天」查看前一天，进入原单再返回保留选中日期。
+
+老板查看全店的库存变动、要货交付、客户账款、工单和工费。师傅只看到当前有权查阅的工单中本人办理的事项、代收与本人工费操作。按北京时间归日，缺少时刻的记录标注「仅日期」。多行要货合为一次办理，分次提货按次显示，同日关联货款并入交付，实收另列。业务记录为只读索引，原单仍在原功能中办理。智能任务按创建日期查询，待处理草稿沿用手工草稿范围。
+
+隔离测试库、Edge 320 / 390 / 1024 / 1440 像素模拟视口核对两种身份、日期切换、库存流水原单、客户账单定位、要货单及工单返回和三个标签入口。未做门店手机实机验收。
+
+[业务记录](http://127.0.0.1:8002/#task-center) · [智能任务](http://127.0.0.1:8002/#task-center?view=tasks) · [待处理草稿](http://127.0.0.1:8002/#pending) · [电脑样例](qa/activity/owner-1440.jpg) · [手机样例](qa/activity/owner-390.jpg) · [昨天的留货与提货](qa/activity/yesterday-390.jpg)
+
+### 分角色服务菜单 · shell / home · V1.99
+
+2026-12-20 已部署到本机 8002。老板端「客户与服务」依次显示客户管理、售后工单、维修辅助、工费台账。师傅端「上门服务」依次显示我的工单、维修辅助、我的工费。入口继续按原权限显示。
+
+隔离样例核对通过。两种身份在 Edge 模拟 320、390、1024、1440 像素视口下核对顶栏或「全部功能」菜单名称及顺序，页面无横向溢出。94 项前端测试通过，未做门店手机实机验收。
+
+[工作台](http://127.0.0.1:8002/#home) · [老板1440](qa/role-menu/owner-1440.jpg) · [老板390](qa/role-menu/owner-390.jpg) · [师傅1440](qa/role-menu/worker-1440.jpg) · [师傅390](qa/role-menu/worker-390.jpg)
+
+### 页面背景色样 · V1.98
+
+2026-12-20 已部署到本机 8002，隔离环境样例核对通过。页面编号 home / 共用顶栏。点击右上角头像，在「页面背景」下点色样或名称即可切换。勾号标记当前选择，键盘可用方向键切换。 [打开工作台](http://127.0.0.1:8002/#home)
+
+保留当前青灰底色和原有五个偏好值。白色顶栏、卡片、松石绿主按钮和业务状态色保持原样。选择保存在当前浏览器，不随账号同步。
+
+| 背景 | 色号 | 样例截图 |
+| --- | --- | --- |
+| 青灰（默认） | `#F4F7F8` | [工作台 1440](qa/workspace-tones/default-1440.jpg) |
+| 雾蓝 | `#E5EFF8` | [工作台 1440](qa/workspace-tones/blue-1440.jpg) |
+| 薄荷 | `#E2F2EC` | [工作台 390](qa/workspace-tones/green-390.jpg) |
+| 燕麦 | `#F6EFE1` | [工作台 1440](qa/workspace-tones/sand-1440.jpg) |
+| 藤紫 | `#EEEAF8` | [工作台 390](qa/workspace-tones/lilac-390.jpg) |
+
+核对记录使用独立测试库和 Edge 模拟视口。320、390、768 和 1440 像素下实测五种色样与工作区底色一致，菜单无横向溢出。点击名称、方向键切换、跨页、返回、刷新及保留搜索框输入均通过。93 项前端测试通过。8002 首页、脚本和样式均返回 200，脚本与样式逐字节匹配测试版。手机截图为模拟视口，未在门店实机验收。
+
+### 业务页面与工作台统一样式 · V1.97
+
+2026-12-20 已部署到本机 8002，隔离环境样例核对通过。沿用白色导航、松石绿主操作和用户选择的背景。业务页统一返回按钮、标题、输入框焦点、折叠区、表格和弹窗。手机保留单列录入和底部导航。
+
+- 客户管理用标签区分要货、安装和维修。工单日历用蓝色标记待上门、橙色标记未完成、绿色标记已完成、紫色标记待回访，保留文字图例和原筛选条件。
+- 库存卡片突出可售数，留货卡片突出还可提数。要货单区分库存商品和临时配件。账单分列欠款、余额和留货预付款，经营报表用松石绿和橙色区分入库与出库。
+- 电脑工费查询和留货查询使用紧凑筛选栏。桌面模式宽度达到 1100 像素时，工费明细与申报或审核表单并排展示。师傅和老板继续按原权限办理。任务中心把智能任务和手工草稿放在一起，维修辅助保留原页引用与同页查看。
+
+核对记录采用独立 PostgreSQL 测试库和 Edge 模拟视口。老板 27 个页面状态覆盖 320、390、768、1024、1440 像素，师傅 10 个页面状态覆盖 320、390、1440 像素。165 组均无页面级横向溢出。对比改版前后的 54 组老板页面，标题、表单标识、字段顺序、类型与必填状态一致。
+
+9 组浏览器测试通过，包含登录、五种背景和返回、键盘筛选、客户弹窗、工单日历、留货预收与提货抵扣、取消时退款或转余额、工费申报审核与分次结算、对账、报表下钻和维修引用。93 项前端测试通过。报表的模型响应与维修资料均使用样例，未验证真实模型或门店实机。8002 首页和 6 份样式文件返回 200，服务端样式文件与测试版逐份一致。在 8002 以 390 和 1440 像素查看登录页，9 份样式表均已加载。
+
+截图为隔离环境样例，数字为视口宽度。详情页从对应列表选择记录进入，旧截图保留作历史对照。
+
+| 页面编号 | 本机入口 | 样例截图 |
+| --- | --- | --- |
+| m1-login | [登录](http://127.0.0.1:8002/#login) | [登录 390](qa/business-light/login-390.jpg) |
+| task-center / m1-pending | [智能任务](http://127.0.0.1:8002/#task-center) · [手工草稿](http://127.0.0.1:8002/#pending) | [任务中心 1440](qa/business-light/task-center-1440.jpg) · [手工草稿 390](qa/business-light/pending-390.jpg) |
+| service-search | [客户管理](http://127.0.0.1:8002/#service-search) | [客户列表 1440](qa/business-light/service-search-1440.jpg) · [新增客户 390](qa/business-light/new-customer-390.jpg) · [客户详情 390](qa/business-light/profile-390.jpg) |
+| tickets / tickets?new=1 | [售后工单](http://127.0.0.1:8002/#tickets) · [新建工单](http://127.0.0.1:8002/#tickets?new=1) | [工单列表 1440](qa/business-light/tickets-1440.jpg) · [新建工单 1440](qa/business-light/new-ticket-1440.jpg) |
+| tickets?view=calendar / tickets?id | [日历](http://127.0.0.1:8002/#tickets?view=calendar) | [月历 390](qa/business-light/month-390.jpg) · [工单详情 1440](qa/business-light/detail-1440.jpg) · [师傅视图 390](qa/business-light/tech-detail-390.jpg) |
+| sales / m1-reservations | [客户要货](http://127.0.0.1:8002/#sales) · [留货管理](http://127.0.0.1:8002/#reservations) | [客户要货 1440](qa/business-light/sales-1440.jpg) · [留货管理 1440](qa/business-light/reservations-1440.jpg) · [留货预收 390](qa/business-light/deposit-390.jpg) · [提货抵扣 390](qa/business-light/deduct-390.jpg) · [取消留货 390](qa/business-light/cancel-390.jpg) |
+| m1-inventory / m1-inbound / m1-outbound | [库存中心](http://127.0.0.1:8002/#inventory) · [入库登记](http://127.0.0.1:8002/#inbound) · [普通出库](http://127.0.0.1:8002/#movement?kind=inventory_outbound) | [库存中心 1440](qa/business-light/inventory-1440.jpg) · [入库 390](qa/business-light/inbound-390.jpg) · [出库 390](qa/business-light/movement-390.jpg) |
+| m1-ledger / count / m1-reconciliation / m1-correction | [库存流水](http://127.0.0.1:8002/#ledger) · [库存盘点](http://127.0.0.1:8002/#count) · [账面核对](http://127.0.0.1:8002/#reconciliation) · [原单数量更正](http://127.0.0.1:8002/#correction) | [流水 1440](qa/business-light/ledger-1440.jpg) · [盘点 390](qa/business-light/count-390.jpg) · [核对 1440](qa/business-light/reconciliation-1440.jpg) · [更正 390](qa/business-light/correction-390.jpg) |
+| work-fees / work-fee?id | [工费台账](http://127.0.0.1:8002/#work-fees) | [老板查询 1440](qa/business-light/work-fees-1440.jpg) · [师傅查询 390](qa/business-light/tech-work-fees-390.jpg) · [师傅申报 415](qa/business-light/claim-415.jpg) · [老板审核 1440](qa/business-light/review-1440.jpg) |
+| billing / business-report / m1-statistics | [账务对账](http://127.0.0.1:8002/#billing) · [经营报表](http://127.0.0.1:8002/#business-report) · [进货分析](http://127.0.0.1:8002/#statistics) | [账务对账 1440](qa/business-light/month.jpg) · [经营报表 390](qa/business-light/report-390.jpg) · [报表明细 390](qa/business-light/lines-390.jpg) · [进货分析 1440](qa/business-light/statistics-1440.jpg) |
+| sources / knowledge / repair-assistant | [售后来源](http://127.0.0.1:8002/#sources) · [维修资料](http://127.0.0.1:8002/#knowledge) · [维修辅助](http://127.0.0.1:8002/#repair-assistant) | [售后来源 1440](qa/business-light/sources-1440.jpg) · [资料列表 390](qa/business-light/knowledge-390.jpg) · [故障查询 390](qa/business-light/repair-390.jpg) |
+| m1-catalog / m1-opening | [库房与型号](http://127.0.0.1:8002/#catalog) · [期初建账](http://127.0.0.1:8002/#opening) | [基础资料 1440](qa/business-light/catalog-1440.jpg) · [期初建账 390](qa/business-light/opening-390.jpg) |
+| technicians / deepseek-settings | [师傅账号](http://127.0.0.1:8002/#technicians) · [DeepSeek设置](http://127.0.0.1:8002/#deepseek-settings) | [师傅账号 1440](qa/business-light/technicians-1440.jpg) · [模型设置 390](qa/business-light/deepseek-settings-390.jpg) |
+
+### 浅色顶部导航与工作台 · shell / home · V1.96
+
+2026-12-20 已在本机 8002 实现。正式页面共用白色顶部导航，松石绿 #007B70 标识当前模块和主操作，沿用 C 方向的表单与卡片层次。工作台、任务中心可直接进入，其余入口按售后管理、库存管理、统计与核对、资料与设置分组。右侧头像内保留五种背景、显示模式、退出和版本信息。下方旧版侧栏与 B 版工作台截图仅供历史对照。
+
+老板首页优先显示今日概况、趋势和常用操作，客户要货、留货管理、客户管理与售后工单排在一起。师傅首页突出今日安排与工费。窗口宽度不足 1000px 时默认切换到手机布局，手动选择优先。手机底栏「全部」打开功能列表。顶部放大镜或 Ctrl+K 可按当前账号可见的模块名、功能名搜索，方向键选取、回车进入、Esc 关闭。搜索在浏览器内完成。
+
+隔离测试库和 Edge 样例核对通过。老板首页与客户要货在 320、390、768、1000、1024、1240、1241、1366、1440、1799、1920px 无页面级横向溢出，师傅首页在 320、390、1440px 核对。检查了菜单跳转、搜索留货、7 天与 30 天趋势、切换背景和布局、客户管理返回、新建任务开关及角色入口。8002 已在当前浏览器核对新版首页。门店电脑与手机实机待验。
+
+[工作台](http://127.0.0.1:8002/#home) · [客户要货](http://127.0.0.1:8002/#sales) · [留货管理](http://127.0.0.1:8002/#reservations) · [客户管理](http://127.0.0.1:8002/#service-search)
+
+[老板首页 1440](qa/workspace-light/home-1440.jpg) · [老板首页 390](qa/workspace-light/home-390.jpg) · [师傅首页 1440](qa/workspace-light/worker-1440.jpg) · [师傅首页 390](qa/workspace-light/worker-390.jpg) · [全部功能 1440](qa/workspace-light/finder-1440.jpg) · [全部功能 390](qa/workspace-light/finder-390.jpg) · [客户要货 1440](qa/workspace-light/sales-1440.jpg) · [客户要货 390](qa/workspace-light/sales-390.jpg) · [客户管理 1440](qa/workspace-light/customers-1440.jpg) · [客户管理 390](qa/workspace-light/customers-390.jpg) · [库存菜单](qa/workspace-light/menu-1440.jpg) · [账户与显示](qa/workspace-light/preferences-1440.jpg)
+
+### 工费台账与审核 · work-fees / work-fee?id · V1.95
+
+2026-12-18 已实现。师傅申报移除交通费快捷项，历史原账保留。老板查看工作日筛选合计，待审核显示总额与笔数，可以在列表展开明细。隔离 Edge 样例核对师傅 320、415px 和老板 390、1440px，验证工费 120 元与上门费 30 元合计、展开明细及审核。门店实机待验。
+
+[待审核](http://127.0.0.1:8002/#work-fees?state=review) · [申报](qa/fee-summary/claim-415.jpg) · [手机台账](qa/fee-summary/ledger-390.jpg) · [电脑台账](qa/fee-summary/ledger-1440.jpg) · [审核](qa/fee-summary/review-390.jpg)
+
+### 本单工费 · tickets?id / work-fee?id · V1.94
+
+2026-12-18 已实现。完工后同一师傅合并申报，允许添加上门费、交通费和其他项目，老板核对后另行付款。隔离 Edge 样例核对师傅 320、415px 和老板 390、1440px，两次派工合并一笔，120 元工费加 30 元交通费核对后待付 150 元。门店实机待验。
+
+[工单列表](http://127.0.0.1:8002/#tickets) · [工费台账](http://127.0.0.1:8002/#work-fees) · [本单工费](qa/ticket-claim/ticket-415.jpg) · [师傅申报](qa/ticket-claim/claim-415.jpg) · [老板手机审核](qa/ticket-claim/review-390.jpg) · [老板电脑审核](qa/ticket-claim/review-1440.jpg)
+
+### 工单回访 · tickets?id · V1.93
+
+2026-12-18 已实现。已完成工单默认显示跟进记录，老板点击标题旁的登记回访才展开。收起不提交，不改提醒，保留当前页输入并取消确认。隔离 Edge 样例核对老板 1440、1200、1024、390、320px 和师傅 415px，验证默认收起、切换、提交与权限。门店实机待验。
+
+[工单列表](http://127.0.0.1:8002/#tickets) · [收起1440px](qa/ticket-callback/closed-1440.jpg) · [收起390px](qa/ticket-callback/closed-390.jpg) · [展开1440px](qa/ticket-callback/open-1440.jpg) · [展开390px](qa/ticket-callback/open-390.jpg)
+
+### 工单历史服务记录 · tickets?id · V1.92
+
+2026-12-16 已实现。取消独立设备历史卡片。客户摘要按同一服务地址档案展示其他可见有效工单，默认折叠，无记录隐藏。型号与设备标识均非空且相同时提示可能是同一台。老板在型号旁编辑本单标识。隔离 Edge 样例核对老板 1440、1200、1024、390、320px 和师傅 415px，验证展开记录、编辑后匹配更新、师傅无其他可见记录时隐藏。门店实机待验。
+
+[工单列表](http://127.0.0.1:8002/#tickets) · [摘要1440px](qa/ticket-related/brief-1440.jpg) · [摘要390px](qa/ticket-related/brief-390.jpg) · [历史1440px](qa/ticket-related/related-1440.jpg) · [历史390px](qa/ticket-related/related-390.jpg) · [编辑1440px](qa/ticket-related/edit-1440.jpg) · [编辑390px](qa/ticket-related/edit-390.jpg) · [师傅415px](qa/ticket-related/worker-415.jpg)
+
+### 工单详情布局 · tickets?id · V1.91
+
+2026-12-16 已实现。保留页头返回，移除摘要内的工单列表和客户档案链接。客户、电话、状态、预约、师傅和设备需求集中展示。处理表单下接跟进时间线，电脑右栏展示账单、工费和设备历史。隔离 Edge 样例核对老板 1440、1200、1024、390、320px 和师傅 415px 的维修及安装详情、待配件与完工路径。门店实机和电话拨出待验。
+
+[工单列表](http://127.0.0.1:8002/#tickets) · [维修 老板1440px](qa/ticket-detail/repair-1440.jpg) · [维修 老板390px](qa/ticket-detail/repair-390.jpg) · [维修 师傅415px](qa/ticket-detail/repair-415.jpg) · [安装 老板1440px](qa/ticket-finish/choice-1440.jpg) · [安装 老板390px](qa/ticket-finish/choice-390.jpg) · [安装 师傅415px](qa/ticket-finish/choice-415.jpg)
+
+### 工单等待配件 · tickets?id · V1.90
+
+2026-12-16 已实现。未完成先选后续安排，等待配件时仅选填配件说明。隔离 Edge 样例核对老板 1440、1200、1024、390、320px 和师傅 415px，验证空说明提交、跟进记录、再次打开和切换回仅记录原因时恢复必填。门店实机待验。
+
+[工单列表](http://127.0.0.1:8002/#tickets) · [老板1440px](qa/ticket-parts/waiting-1440.jpg) · [老板390px](qa/ticket-parts/waiting-390.jpg) · [师傅415px](qa/ticket-parts/waiting-415.jpg)
+
+### 工单筛选 · tickets / tickets?view=calendar · V1.89
+
+2026-12-16 已实现。列表常显全部、待安排、待上门、未完成、已完成，更多筛选保留等待配件、上门超期及老板待回访。日历仅用图例筛选，再点同项恢复全部。派工次数在详情查看。隔离 Edge 样例核对老板 1440、1200、1024、390、320px 和师傅 415px，验证图例切换、视图切换和选日。门店实机待验。
+
+[工单列表](http://127.0.0.1:8002/#tickets) · [日历视图](http://127.0.0.1:8002/#tickets?view=calendar) · [列表 老板1440px](qa/ticket-filters/list-1440.jpg) · [列表 老板390px](qa/ticket-filters/list-390.jpg) · [列表 师傅415px](qa/ticket-filters/list-415.jpg) · [日历 老板1440px](qa/ticket-filters/filtered-1440.jpg) · [日历 老板390px](qa/ticket-filters/filtered-390.jpg) · [日历 师傅415px](qa/ticket-filters/filtered-415.jpg)
+
+### 工单日历 · tickets?view=calendar · V1.88
+
+2026-12-16 已实现。按派工预约日保留记录，当前回访独立显示。日历按当月安排计数，列表按工单计数。点日期查看当次师傅、状态和处理记录，再点取消。隔离样例 Edge 核对老板 1440、1200、1024、390、320px 和师傅 415px，同日两单及回访可见范围已核对。门店实机待验。
+
+[日历视图](http://127.0.0.1:8002/#tickets?view=calendar) · [月历 老板1440px](qa/ticket-calendar/month-1440.jpg) · [月历 老板390px](qa/ticket-calendar/month-390.jpg) · [月历 师傅415px](qa/ticket-calendar/month-415.jpg) · [当日安排 老板1440px](qa/ticket-calendar/day-1440.jpg) · [当日安排 老板390px](qa/ticket-calendar/day-390.jpg) · [当日安排 师傅415px](qa/ticket-calendar/day-415.jpg)
+
+### 工单详情 · tickets?id · V1.87
+
+2026-12-16 已实现。已派工的安装、维修单先选已完成或未完成。师傅提交结果，老板核对完工。未完成可记录原因、等配件或由老板再次派工。设备标识在设备历史中修改。隔离样例 Edge 核对老板 1440、1200、1024、390、320px 和师傅 415px，验证提交结果、完工与切换表单。门店实机待验。
+
+[工单列表](http://127.0.0.1:8002/#tickets) · [选择结果 老板1440px](qa/ticket-finish/choice-1440.jpg) · [选择结果 老板390px](qa/ticket-finish/choice-390.jpg) · [选择结果 师傅415px](qa/ticket-finish/choice-415.jpg) · [已完成 老板1440px](qa/ticket-finish/done-1440.jpg) · [已完成 老板390px](qa/ticket-finish/done-390.jpg) · [已完成 师傅415px](qa/ticket-finish/done-415.jpg) · [未完成 老板1440px](qa/ticket-finish/unfinished-1440.jpg) · [未完成 老板390px](qa/ticket-finish/unfinished-390.jpg) · [未完成 师傅415px](qa/ticket-finish/unfinished-415.jpg)
+
+### 工单列表、日历与历史档案 · tickets / tickets?view=history / service-search · V1.86
+
+2026-12-16 已实现。客户管理移除档案查询链接，售后工单及我的工单提供历史档案视图，旧链接兼容。历史档案可组合筛选型号、完整故障码、维修日期和师傅，师傅可勾选仅看关联我的工作。隔离样例 Edge 核对老板 1440、1024、390、320px 和师傅 415px，已验证视图切换、未开单记录查询、详情返回恢复筛选和旧链接。门店实机待验。
+
+[历史档案](http://127.0.0.1:8002/#tickets?view=history) · [客户管理 1440px](qa/ticket-history/customers-1440.jpg) · [客户管理 390px](qa/ticket-history/customers-390.jpg) · [工单列表 1440px](qa/ticket-history/list-1440.jpg) · [工单列表 390px](qa/ticket-history/list-390.jpg) · [工单列表 师傅 415px](qa/ticket-history/list-415.jpg) · [历史档案 1440px](qa/ticket-history/history-1440.jpg) · [历史档案 390px](qa/ticket-history/history-390.jpg) · [历史档案 师傅 415px](qa/ticket-history/history-415.jpg)
+
+### 服务归档客户归属 · service-draft / service-task / service-detail · V1.85
+
+2026-12-16 已实现。归档预览显示客户归属。同号候选不预选，允许人工选择已有客户或单独建档。旧地址保留手动关联。隔离样例 Edge 已核对 1440、1024、390、320px 布局，320px 实测确认、旧预览失效、重新核对与回执。门店实机待验。
+
+[客户管理](http://127.0.0.1:8002/#service-search) · [归档草稿 1440px](qa/archive-ownership/draft-1440.jpg) · [归档草稿 390px](qa/archive-ownership/draft-390.jpg) · [售后任务 1440px](qa/archive-ownership/agent-1440.jpg) · [售后任务 390px](qa/archive-ownership/agent-390.jpg)
+
+### 新增客户关联历史档案 · service-search · V1.84
+
+2026-12-16 已实现。相同手机号的未关联服务档案按地址逐条勾选，默认不选，换号清空选择。隔离样例 Edge 已检查 1440、1024、390、320px 布局和勾选，320px 实测三份选一并保留其余两份。门店实机待验。
+
+[客户管理](http://127.0.0.1:8002/#service-search) · [电脑 1440px](qa/new-customer-history/select-1440.jpg) · [手机 390px](qa/new-customer-history/select-390.jpg)
+
+### 同名客户核对 · service-search / service-detail / tickets?new=1 · V1.83
+
+2026-12-16 已实现。列表标记同名、同名同电话并展示短编号。客户备注可搜索。新建工单和历史地址关联按电话、地址、称呼优先级展示候选，人工选择。隔离样例 Edge 已核对 1440、1024、390、320px 列表、建档提醒及工单匹配。门店实机待验。
+
+[客户管理](http://127.0.0.1:8002/#service-search) · [新建工单](http://127.0.0.1:8002/#tickets?new=1) · [客户列表 1440px](qa/customer-names/list-1440.jpg) · [客户列表 390px](qa/customer-names/list-390.jpg) · [建档提醒 1440px](qa/customer-names/editor-1440.jpg) · [建档提醒 390px](qa/customer-names/editor-390.jpg) · [工单匹配 1440px](qa/customer-names/match-1440.jpg) · [工单匹配 390px](qa/customer-names/match-390.jpg)
+
+### 旧服务地址关联 · service-search / service-detail · V1.82
+
+2026-12-16 已实现。未建档可直接确认沿用原资料，或先修改后建档。已有客户按相似提示或搜索结果选择，核对后关联。隔离样例 Edge 已检查 1440、1024、390、320px 布局、取消、资料预填、直接建档及关联已有客户。门店实机待验。
+
+[客户管理](http://127.0.0.1:8002/#service-search) · [电脑 1440px](qa/address-link/link-1440.jpg) · [手机 390px](qa/address-link/link-390.jpg)
+
+### 新建工单 · tickets?new=1 · V1.81
+
+2026-12-16 已实现。输入称呼、电话或地址后自动匹配，有候选时选择客户与地址，无候选时建单同步登记客户。原有档案可手动关联。Edge 隔离样例在 1440、1024、390、320px 核对已有地址维修、新客户安装、原地址复用，门店实机待验。
+
+[新建工单](http://127.0.0.1:8002/#tickets?new=1) · [已有客户 1440px](qa/intake-match/matches-1440.jpg) · [同步建档 1440px](qa/intake-match/new-1440.jpg) · [已有客户 390px](qa/intake-match/matches-390.jpg) · [同步建档 390px](qa/intake-match/new-390.jpg)
+
+### 客户详情 · service-search · V1.80
+
+2026-12-16 已实现。姓名统一进入客户详情，服务地址进入该地址的档案。未关联时可查单和开单，关联后按客户编号读账单、预留与出库提货记录。Edge 隔离样例核对 1440、1024、390、320px 页面宽度，已验证关联已有客户、新增并关联和师傅查询入口。门店实机待验。
+
+[客户管理](http://127.0.0.1:8002/#service-search) · [待关联 1440px](qa/customer-unified/contact-1440.jpg) · [已登记 1440px](qa/customer-unified/customer-1440.jpg) · [待关联 390px](qa/customer-unified/contact-390.jpg) · [已登记 390px](qa/customer-unified/customer-390.jpg)
+
+### 客户管理 · service-search · V1.79
+
+2026-12-16 已实现。客户姓名与电话合为详情入口，未关联的记录打开服务档案。分类、搜索、待提筛选与结果共用一个面板。业务标签区分要货、安装和维修，待提数量单独标出。Edge 隔离样例已核对四种宽度的多地址显示、搜索重置和客户详情入口，门店实机待验。
+
+[客户管理](http://127.0.0.1:8002/#service-search) · [1440px](qa/customer-modern/list-1440.jpg) · [1024px](qa/customer-modern/list-1024.jpg) · [390px](qa/customer-modern/list-390.jpg) · [320px](qa/customer-modern/list-320.jpg)
+
+### 库存业务日期 · V1.78
+
+2026-12-16 已实现。m1-inbound、m1-outbound、m1-reserve、m1-pickup、m1-cancel、m1-adjustment 新单默认北京时间当天，可选具体时间。旧草稿不补日期。仅在预览提示建账同日先后不明时要求核实，已填依据可回看。Edge 隔离样例已检查六个入口、入库精确时刻、留货同日提示及改期清空依据，门店实机待验。
+
+[办理留货](http://127.0.0.1:8002/#movement?kind=reservation_create) · [日常 1440px](qa/stock-date/daily.jpg) · [同日核实 390px](qa/stock-date/same-day.jpg)
+
+### [办理留货](http://127.0.0.1:8002/#movement?kind=reservation_create) · m1-reserve · V1.77
+
+2026-12-16 已实现。新留货无需选择口头、定金或全款，历史标记保留。留货仅预留库存，收款在客户账单中单独登记。Edge 隔离样例已核对两种宽度下指定客户、预览和确认留货，门店实机待验。
+
+[电脑 1440px](qa/reserve-simple/reserve-1440.jpg) · [手机 390px](qa/reserve-simple/reserve-390.jpg)
+
+### 预留查询 · m1-reservations · V1.76
+
+2026-12-16 已实现。客户详情进入预留与提货时，客户资料只显示一次，默认全部并优先显示待提单。按状态即时切换，仅多库房或多型号显示对应筛选。查询其他客户回到全店搜索。Edge 隔离样例已核对状态数量、单号展开和全店搜索入口，门店实机待验。
+
+[客户预留 1799px](qa/billing/selected-1799.jpg) · [客户预留 390px](qa/billing/selected-390.jpg) · [客户预留 320px](qa/billing/selected-320.jpg)
+
+2026-12-16 已实现。客户、型号和库房与数量分区，突出还可提数量。待提货、部分已提、已提完、已取消、余货已取消分别标明。Edge 隔离样例核对五种状态、展开单号、流水入口和仅有余量时显示办理按钮。门店实机待验。
+
+[查询](http://127.0.0.1:8002/#reservations) · [1799px](qa/billing/holds-1799.jpg) · [390px](qa/billing/holds-390.jpg) · [320px](qa/billing/holds-320.jpg)
+
+### M8 账务 · billing / work-fees / service-search / tickets / business-report · V1.74
+
+2026-12-16 本机已实现。账单使用“撤销错账”“退货或减免金额”“历史欠款”“师傅上交代收款”。客户还欠表示尚未付清的钱，客户余额包括预付和多付的钱。客户详情进入普通出库时带入当前客户。记应收货款只列本人名下尚未记账的出库和提货单。1440 像素 Edge 样例已核对出库、返回客户和记货款。客户和工单原页登记款项，工费按工作日或实际结算日查看。老板在统计与核对中查月账。Edge 隔离样例覆盖 1440 像素桌面与 390 像素移动视口，核对分笔结算、预收、月表和报表明细。门店实机和实体打印待验。
+
+[账务对账](http://127.0.0.1:8002/#billing) · [普通出库](qa/billing/outbound-customer.jpg) · [货款原单](qa/billing/bill-source.jpg) · [客户余额](qa/billing/customer.jpg) · [分笔抵扣](qa/billing/partial.jpg) · [师傅台账](qa/billing/worker.jpg) · [电脑月表](qa/billing/month.jpg) · [手机月表](qa/billing/mobile.jpg)
+
+### 客户分类 · service-search / service-detail · V1.71
+
+老板默认查看全部客户。新增客户或仅添加地址不产生业务分类。有预留记录即归入要货客户，包含已提完或取消的记录。安装和维修按未作废工单分类。同一登记客户可跨分类，每类只显示一次。未关联的历史档案按地址独立显示，需人工确认关联。师傅保留原档案查询权限。已实现。隔离样例 Edge 在 1440、1024、390、320 像素核对分类切换、查询档案和返回，门店实机待验。
+
+[客户管理](http://127.0.0.1:8002/#service-search) · [档案查询](http://127.0.0.1:8002/#service-search?view=history) · [全部客户1440](qa/customer-categories/owner-all-1440.jpg) · [全部客户390](qa/customer-categories/owner-all-390.jpg) · [要货客户1440](qa/customer-categories/owner-stock-1440.jpg) · [要货客户390](qa/customer-categories/owner-stock-390.jpg)
+
+### 客户资料维护 · service-search / service-detail · V1.70
+
+老板可在客户列表新增客户，在详情编辑称呼、联系方式和登记地址，为不同地址添加联系人并办理留货、安装和维修。未使用的手工服务地址可单独移除。客户有预留历史、关联地址或在用留货草稿时显示删除限制。删除需再次确认，保留审计。已实现。隔离样例 Edge 在 1440、1024、390、320 像素核对资料编辑、增删地址、取消和确认删除、师傅入口限制。门店实机待验。
+
+[要货客户](http://127.0.0.1:8002/#service-search?view=stock) · [客户列表1440](qa/customer-profile/owner-stock-1440.jpg) · [客户列表390](qa/customer-profile/owner-stock-390.jpg) · [客户详情1440](qa/customer-profile/owner-detail-1440.jpg) · [客户详情390](qa/customer-profile/owner-detail-390.jpg) · [新增地址1440](qa/customer-profile/owner-editor-1440.jpg) · [新增地址390](qa/customer-profile/owner-editor-390.jpg)
+
+### 全站导航 · shell / tickets / service-search · V1.69
+
+2026-12-15 已实现。侧栏与底栏切换一级页不显示跨模块返回，业务下钻保留入口，客户分类切换复用当前历史条目。建单成功由详情替换表单。工单列表在当前标签页恢复筛选和位置，缓存只存在内存中。主要录入表单经站内链接离开前提示。隔离样例 Edge 1440、1024、390、320 像素核对工单筛选与滚动恢复、工费一级页、留货与工单返回。门店实机待验。
+
+[工作工单](http://127.0.0.1:8002/#tickets) · [客户管理](http://127.0.0.1:8002/#service-search) · [工单列表1440](qa/navigation/owner-restored-1440.jpg) · [工单列表390](qa/navigation/owner-restored-390.jpg) · [工费1440](qa/navigation/owner-fees-1440.jpg) · [工费390](qa/navigation/owner-fees-390.jpg) · [老板工单1440](qa/navigation/owner-steps-1440.jpg) · [老板工单390](qa/navigation/owner-steps-390.jpg) · [师傅工单1440](qa/navigation/worker-steps-1440.jpg) · [师傅工单390](qa/navigation/worker-steps-390.jpg) · [客户1440](qa/navigation/owner-customers-1440.jpg) · [客户390](qa/navigation/owner-customers-390.jpg) · [留货1440](qa/navigation/owner-return-1440.jpg) · [留货390](qa/navigation/owner-return-390.jpg)
+
+### 全站页头 · shell / hash 路由 · V1.68
+
+2026-12-15 已实现。业务页按标签页内实际来源返回，保留路由参数，按账号隔离。无来源时回上级列表或工作台。说明书翻页不改变业务来源。隔离样例 Edge 1440、1024、390、320 像素验证老板与师傅工单、客户资料及留货草稿刷新、任务中心到库存、工费、工单、客户、报表和维修资料的连续回退。其他路径未逐条实机验收。
+
+[工作台](http://127.0.0.1:8002/#home) · [老板工单1440](qa/global-return/owner-steps-1440.jpg) · [老板工单390](qa/global-return/owner-steps-390.jpg) · [师傅工单1440](qa/global-return/worker-steps-1440.jpg) · [师傅工单390](qa/global-return/worker-steps-390.jpg) · [客户1440](qa/global-return/owner-customers-1440.jpg) · [客户390](qa/global-return/owner-customers-390.jpg) · [留货1440](qa/global-return/owner-return-1440.jpg) · [留货390](qa/global-return/owner-return-390.jpg)
+
+### M7 · tickets / customers / movement · 工单操作与留货返回 V1.67
+
+2026-12-15 已实现。按角色和状态展示常用操作，切换保留本页输入并清除提交确认。已有客户仅保留逐行办理留货。隔离样例 Edge 1440、1024、390、320 像素验证角色操作、客户资料、要货列表及详情原路返回，客户资料入口保存草稿刷新后仍可返回。另验证师傅提交结果后老板默认核对完工。门店实机待验。
+
+[工作工单](http://127.0.0.1:8002/#tickets) · [客户资料](http://127.0.0.1:8002/#customers) · [老板1440](qa/action-return/owner-steps-1440.jpg) · [老板390](qa/action-return/owner-steps-390.jpg) · [师傅1440](qa/action-return/worker-steps-1440.jpg) · [师傅390](qa/action-return/worker-steps-390.jpg) · [客户1440](qa/action-return/owner-customers-1440.jpg) · [客户390](qa/action-return/owner-customers-390.jpg) · [留货1440](qa/action-return/owner-return-1440.jpg) · [留货390](qa/action-return/owner-return-390.jpg)
+
+### M7 · service-search?customer / tickets?new=1 · 客户详情与建单关联 V1.66
+
+2026-12-15 已实现。老板从要货客户姓名进入详情，按预留单查看数量，按已关联地址查看设备和有效工单。原业务页负责办理。首次开单选地址后可勾选同时关联，已有地址直接复用。隔离样例 Edge 在 1440、1024、390、320 像素完成安装建单、关联、详情回查和原址维修预填，师傅无要货目录入口。门店实机待验。
+
+[要货客户](http://127.0.0.1:8002/#service-search?view=stock) · [目录1440](qa/customer-overview/owner-stock-1440.jpg) · [目录390](qa/customer-overview/owner-stock-390.jpg) · [详情1440](qa/customer-overview/owner-detail-1440.jpg) · [详情390](qa/customer-overview/owner-detail-390.jpg) · [关联1440](qa/customer-overview/owner-link-1440.jpg) · [关联390](qa/customer-overview/owner-link-390.jpg)
+
+### M7 · service-search · 客户管理 V1.65
+
+2026-12-15 已实现并部署至本机 8002。安装与维修按地址展示有效工单类型，支持筛选和带地址建单。老板可查要货客户、待提数量、已关联地址，按客户编号办理留货或查预留。跨业务带入资料须核对，关联需另行确认。隔离样例 Edge 1440、1024、390、320 像素核对角色入口、横向溢出、留货预选、预留列表及安装单预填通过。门店实机待验。
+
+[安装与维修](http://127.0.0.1:8002/#service-search) · [要货客户](http://127.0.0.1:8002/#service-search?view=stock) · [售后1440](qa/customer-views/owner-service-1440.jpg) · [售后390](qa/customer-views/owner-service-390.jpg) · [要货1440](qa/customer-views/owner-stock-1440.jpg) · [要货390](qa/customer-views/owner-stock-390.jpg)
+
+### M7 · home / tickets / task-center / service-search / work-fees / business-report / knowledge
+
+[工作台](http://127.0.0.1:8002/#home) · [工作工单](http://127.0.0.1:8002/#tickets) · [客户管理](http://127.0.0.1:8002/#service-search)
+
+M7-02 · tickets?new=1 安装与维修分表已接入 8002，四种屏宽验证切换、保留客户及提交隔离通过。[安装1440](qa/m7-kind/owner-install-1440.jpg) · [安装390](qa/m7-kind/owner-install-390.jpg) · [维修1440](qa/m7-kind/owner-repair-1440.jpg) · [维修390](qa/m7-kind/owner-repair-390.jpg)。2026-12-14 使用隔离库样例与模拟模型，在 Edge 1440、1024、390、320 像素核对老板和师傅视图、建单派工、联合反馈、任务中心及报表。M7-01 和 M7-05 另用 Windows OCR 合成照片核对建单、关联和刷新。独立验证 3 条真实模型样例，真机与门店升级待验。[照片建单1440](qa/m7-next/owner-photo-1440.jpg) · [照片建单390](qa/m7-next/owner-photo-390.jpg) · [关联客户1440](qa/m7-next/owner-linked-1440.jpg) · [关联客户390](qa/m7-next/owner-linked-390.jpg)
+
+老板 · [派工1440](qa/m7/owner-assign-1440.jpg) · [派工390](qa/m7/owner-assign-390.jpg) · [经营报表1440](qa/m7/owner-business-report-1440.jpg) · [经营报表390](qa/m7/owner-business-report-390.jpg) · [日历1440](qa/m7/owner-calendar-1440.jpg) · [日历390](qa/m7/owner-calendar-390.jpg) · [详情1440](qa/m7/owner-detail-1440.jpg) · [详情390](qa/m7/owner-detail-390.jpg) · [工作台1440](qa/m7/owner-home-1440.jpg) · [工作台390](qa/m7/owner-home-390.jpg) · [建单1440](qa/m7-kind/owner-repair-1440.jpg) · [建单390](qa/m7-kind/owner-repair-390.jpg) · [知识库1440](qa/m7/owner-knowledge-1440.jpg) · [知识库390](qa/m7/owner-knowledge-390.jpg) · [工单1440](qa/m7/owner-list-1440.jpg) · [工单390](qa/m7/owner-list-390.jpg) · [手工草稿1440](qa/m7/owner-pending-1440.jpg) · [手工草稿390](qa/m7/owner-pending-390.jpg) · [客户管理1440](qa/m7/owner-service-search-1440.jpg) · [客户管理390](qa/m7/owner-service-search-390.jpg) · [任务中心1440](qa/m7/owner-task-center-1440.jpg) · [任务中心390](qa/m7/owner-task-center-390.jpg) · [工费1440](qa/m7/owner-work-fees-1440.jpg) · [工费390](qa/m7/owner-work-fees-390.jpg)
+
+师傅 · [日历1440](qa/m7/worker-calendar-1440.jpg) · [日历390](qa/m7/worker-calendar-390.jpg) · [详情1440](qa/m7/worker-detail-1440.jpg) · [详情390](qa/m7/worker-detail-390.jpg) · [完工反馈1440](qa/m7/worker-feedback-1440.jpg) · [完工反馈390](qa/m7/worker-feedback-390.jpg) · [工作台1440](qa/m7/worker-home-1440.jpg) · [工作台390](qa/m7/worker-home-390.jpg) · [知识库1440](qa/m7/worker-knowledge-1440.jpg) · [知识库390](qa/m7/owner-knowledge-390.jpg) · [工单1440](qa/m7/worker-list-1440.jpg) · [工单390](qa/m7/worker-list-390.jpg) · [客户管理1440](qa/m7/worker-service-search-1440.jpg) · [客户管理390](qa/m7/worker-service-search-390.jpg) · [任务中心1440](qa/m7/worker-task-center-1440.jpg) · [任务中心390](qa/m7/owner-task-center-390.jpg) · [工费1440](qa/m7/worker-work-fees-1440.jpg) · [工费390](qa/m7/worker-work-fees-390.jpg)
+
+### tickets · 工单与报修布局（V1.61，已接入本机）
+
+[售后工单](http://127.0.0.1:8002/#tickets) · [新建报修](http://127.0.0.1:8002/#tickets?new=1)
+
+桌面按列展示工单，报修页左侧保留客户原话与 AI 整理，右侧分组核对信息并提交。窄屏按顺序展示。2026-12-12 本机 Edge 使用样例在 1440、1024、390、320 像素检查双角色列表、日历、老板建单派工及维修辅助跳转，无横向溢出。实体手机待验。
+
+[工单1440](qa/ticket-layout/list-1440.jpg) · [工单390](qa/ticket-layout/list-390.jpg) · [日历1440](qa/ticket-layout/calendar-1440.jpg) · [日历390](qa/ticket-layout/calendar-390.jpg) · [报修1440](qa/ticket-layout/intake-1440.jpg) · [报修390](qa/ticket-layout/intake-390.jpg) · [派工1440](qa/m6-tickets/assign-1440.jpg) · [派工390](qa/m6-tickets/assign-390.jpg) · [详情1440](qa/ticket-layout/detail-1440.jpg) · [详情390](qa/m6-tickets/detail-390.jpg)
+
+### home · 常用操作（V1.60，已接入本地应用）
+
+[工作台](http://127.0.0.1:8002/#home) · 常用操作默认显示六项，右上角展开后在同一三列网格中接续排列，不再嵌套折叠卡片。2026-12-12 本机 Edge 在 1440、390、320 像素宽度核对老板及师傅账号的展开、收起、列对齐与横向溢出。实体手机待验。
+
+[电脑收起](qa/home-shortcuts/closed-1440.jpg) · [电脑展开](qa/home-shortcuts/open-1440.jpg) · [手机收起](qa/home-shortcuts/closed-390.jpg) · [手机展开](qa/home-shortcuts/open-390.jpg)
+
+### M6-02～07 · 售后工单（tickets）与维修辅助（repair-assistant）
+
+[售后工单](http://127.0.0.1:8002/#tickets) · [新建报修](http://127.0.0.1:8002/#tickets?new=1) · [维修辅助](http://127.0.0.1:8002/#repair-assistant)
+
+2026-12-12 已接入本机 8002。按 C 方向展示状态计数、预约日历、地址与设备历史。老板确认报修、派工、完工及回访，师傅回填结果，按人查看本人费用。工单只向维修辅助传递编号，核对后再查说明书。
+
+隔离库 Edge 1440、390、320 像素验证双角色列表、日历、建单派工、详情及故障码带入，无横向溢出。样例截图使用模拟模型，实体手机及门店试用待验。
+
+[列表390](qa/m6-tickets/list-390.jpg) · [列表1440](qa/m6-tickets/list-1440.jpg) · [日历390](qa/m6-tickets/calendar-390.jpg) · [日历1440](qa/m6-tickets/calendar-1440.jpg) · [报修390](qa/m6-tickets/intake-390.jpg) · [报修1440](qa/m6-tickets/intake-1440.jpg) · [派工390](qa/m6-tickets/assign-390.jpg) · [派工1440](qa/m6-tickets/assign-1440.jpg) · [详情390](qa/m6-tickets/detail-390.jpg) · [详情1440](qa/m6-tickets/detail-1440.jpg)
+
+### service-search / service-detail · M6-01 客户档案
+
+[客户档案](http://127.0.0.1:8002/#service-search)沿用原路由，默认按服务地址展示最近归档；筛选后显示最新匹配记录，进入历史仍可浏览同址其他记录。维修日期只查精确到日且已核对的字段，关联师傅按已有工作单筛选。
+
+2026-12-12 独立测试库 Edge 1440、390、320 像素验证老板和师傅的同号多址、故障码查询、进入历史、返回保留条件、重置与横向布局。实体手机待验。样例截图 [电脑列表](qa/m6-archive/directory-1440.jpg) · [手机列表](qa/m6-archive/directory-390.jpg) · [电脑历史](qa/m6-archive/history-1440.jpg) · [手机历史](qa/m6-archive/history-390.jpg)
 [HTML可视化版](design-resources.html)使用相同的页面编号、路径和实现状态。
 
 ### home / task-center · 工作台 B 版与任务中心（V1.57，已接入本地应用）
@@ -32,7 +330,7 @@
 
 页面编号 `knowledge`。维修资料页可按完整型号、审核状态查询。师傅和老板可提交脱敏案例并确认通过或驳回，读者可查已核对案例；现场经验单独列示。构造样例交互及截图见[案例核对记录](qa/repair-cases/README.md)。
 
-## 正式页面背景与布局 · 2026-11-24
+## 旧版页面背景与布局 · 2026-11-24
 
 正式页面统一使用灰蓝导航、白色内容面板和品牌蓝操作。页首以低饱和渐变和局部点阵区分内容区。原有五种背景偏好继续生效，可在「账户与显示」切换。共用退出按钮已在 work-fees 的 1417px 和 390px 视口核对悬停、按下和键盘焦点，悬停文字对比度 7.72:1。[核对截图](qa/store-theme/logout-hover.jpg)
 
@@ -50,7 +348,7 @@
 
 正式桌面工作区铺满浏览器可用宽度。home 在 1758、1920px 核对侧栏左边界与主体右边界，并在 390px 检查横向溢出。 [宽屏截图](qa/workbench-task-modes/home-full-width-1758.jpg)
 
-## 正式工作台 · 2026-11-24
+## 旧版工作台 · 2026-11-24
 
 页面编号 `home`。[正式入口](http://127.0.0.1:8002/#home) 沿用原业务流程，首页采用灰蓝侧栏、品牌蓝主操作和白色任务面板。账户与显示菜单收纳原设置，常用卡片按权限展示。月历位于「我的任务」。
 
@@ -376,7 +674,7 @@ home、task、task-candidates、m1-pending继续沿用C方向，页面结构与�
 
 | 页面编号 | 当前交互 | 证据 |
 | --- | --- | --- |
-| m1-reserve | 办理依据与备注可空，留货依据类型仍需选择。旧草稿可按原编号重新保存并预览。 | [手机 390px](qa/reservation-note/reserve-note-390.jpg) |
+| m1-reserve | 历史样板，V1.77 已移除留货依据类型选择。旧草稿可按原编号重新保存并预览。 | [手机 390px](qa/reservation-note/reserve-note-390.jpg) |
 
 [浏览器核对与测试记录](qa/reservation-note/README.md)
 
@@ -857,3 +1155,51 @@ HTTP引用（路径按消费页面调整）：
 ### reservations 等桌面页面 · 业务导航滚动条
 
 蓝灰滑块搭配透明轨道，与菜单留出间距。Edge 已核对配色和滚动到底。[电脑截图](qa/ui-refresh/sidebar-scroll-1440.jpg)
+
+### M8 · 库存中心与进货分析
+
+沿用 C 方向。已用隔离库样例在 Edge 核对 1440、1024、390、320 像素宽度，页面无横向溢出。已验证流水进入原单更正并返回、盘点差异预览及确认。门店实机待验收。
+
+- m8-inventory [当前库存](http://127.0.0.1:8002/#inventory) · [电脑](qa/m8/inventory-1440.jpg) · [手机](qa/m8/inventory-390.jpg)
+- m8-ledger [库存流水](http://127.0.0.1:8002/#ledger) · [电脑](qa/m8/ledger-1440.jpg) · [手机](qa/m8/ledger-390.jpg)
+- m8-count [库存盘点](http://127.0.0.1:8002/#count) · [电脑](qa/m8/count-1440.jpg) · [手机](qa/m8/count-390.jpg)
+- m8-reconciliation [账面核对](http://127.0.0.1:8002/#reconciliation) · [电脑](qa/m8/reconciliation-1440.jpg) · [手机](qa/m8/reconciliation-390.jpg)
+- m8-report [进货分析](http://127.0.0.1:8002/#business-report?view=stock) · [电脑](qa/m8/report-1440.jpg) · [手机](qa/m8/report-390.jpg)
+
+### m8-hold-labels · 客户留货入口
+
+新增留货始终供已建档客户使用。有余量时突出待提货台数，有历史且无余量时显示留货记录，仅直接出库不显示记录入口。Edge 隔离样例已核对四种客户、待提跳转和 320、390、1024、1440 像素宽度，门店待验收。
+
+[客户管理](http://127.0.0.1:8002/#service-search) · [留货管理](http://127.0.0.1:8002/#reservations) · [电脑](qa/hold-labels/list-1440.jpg) · [手机](qa/hold-labels/list-390.jpg)
+
+### m8-hold-ledger · 留货记录操作区
+
+查看流水使用浅蓝图标按钮，办理提货保留主色。隔离样例已通过 Edge 四种宽度检查和待提、已结束记录的关联跳转检查。
+
+[留货管理](http://127.0.0.1:8002/#reservations) · [电脑](qa/hold-ledger/card-1440.jpg) · [手机](qa/hold-ledger/card-390.jpg)
+
+### m8-hold-date · 留货记录日期与备注
+
+卡片显示原留货发生日，期初单显示期初留货，隐藏编号和默认口头说明。隔离样例已核对待提、已结束、备注与流水跳转，门店待验收。
+
+[留货管理](http://127.0.0.1:8002/#reservations) · [电脑](qa/hold-date/card-1440.jpg) · [手机](qa/hold-date/card-390.jpg)
+
+### M9 客户要货与配件销售
+
+老板从「库存管理 → 客户要货」直接开单，或从客户管理点「新增留货」带入客户。两条路径的桌面菜单高亮已在 Edge 核对。库存商品用浅蓝分区，临时配件用浅绿分区，电脑端右侧汇总报价，手机端纵向排列。隔离数据库与 Edge 已验证混合开单、直接销售配件、历史单价带入、提货自动记应收及客户详情，检查了 320、390、1024、1440 像素宽度。截图均为虚构样例。门店实机待验收。
+
+- m9-create [客户要货](http://127.0.0.1:8002/#sales) · [电脑](qa/m9/create-1440.jpg) · [手机](qa/m9/create-390.jpg)
+- m9-order [要货单详情（由留货记录进入）](http://127.0.0.1:8002/#reservations) · [电脑](qa/m9/order-1440.jpg) · [手机](qa/m9/order-390.jpg)
+- m9-holds [留货管理](http://127.0.0.1:8002/#reservations) · [电脑](qa/m9/holds-1440.jpg) · [手机](qa/m9/holds-390.jpg)
+- m9-customer [客户管理](http://127.0.0.1:8002/#service-search) · [电脑](qa/m9/customer-1440.jpg) · [手机](qa/m9/customer-390.jpg)
+- m9-report [经营报表](http://127.0.0.1:8002/#business-report) · [电脑](qa/m9/report-1440.jpg) · [手机](qa/m9/report-390.jpg)
+
+- m9-checkout [提货并记账](http://127.0.0.1:8002/#reservations) · [电脑](qa/m9/checkout-1440.jpg) · [手机](qa/m9/checkout-390.jpg)
+
+老板确认提货或直接出库时，显示本次货款、可用余额抵扣、实收和累计欠款。留货不产生应收。隔离样例已在 Edge 验证部分收款、全部收清及单品提货。已部署本机 8002，门店实机待验。
+
+留货可登记本单预收款。提货先抵本单，取消时对超出剩余货款的部分选择实际退款或转入余额。隔离样例已用 Edge 在 320、390、1024、1440 像素宽度核对，门店实机待验。
+
+- m9-deposit [留货预收](http://127.0.0.1:8002/#sales) · [电脑](qa/m9/deposit-1440.jpg) · [手机](qa/m9/deposit-390.jpg)
+- m9-deduct [本单抵扣](http://127.0.0.1:8002/#reservations) · [电脑](qa/m9/deduct-1440.jpg) · [手机](qa/m9/deduct-390.jpg)
+- m9-cancel [取消与退款](http://127.0.0.1:8002/#reservations) · [电脑](qa/m9/cancel-1440.jpg) · [手机](qa/m9/cancel-390.jpg)

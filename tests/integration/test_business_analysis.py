@@ -34,6 +34,8 @@ def calls(monkeypatch):
             tools.append('get_inventory_report')
         if '售后' in context['topics']:
             tools.append('get_service_report')
+        if '欠款' in context['topics']:
+            tools.append('get_customer_bill_report')
         if '工费' in context['topics']:
             tools.append('get_worker_fee_report')
         return json.dumps({'tools': tools, 'focus': ['total_out'] if context['ranking'] else []}), {}
@@ -148,3 +150,13 @@ def test_no_access_after_revocation(application, opening, monkeypatch):
     monkeypatch.setattr(DeepSeekPlanner, 'complete_json', revoked)
     owner, _ = opening
     assert owner.post(URL, headers=csrf(owner), json={}).status_code == 401
+
+
+def test_customer_bill_metrics_only(opened, calls):
+    owner,_ = opened
+    assert ask(owner,'客户余额多少')['tools']==['get_customer_bill_report']
+    result = ask(owner,'客户欠款多少')
+    assert result['tools']==['get_customer_bill_report']
+    assert {r['id'] for r in result['facts']} == {
+        'due_cents','advance_cents','charged_cents','received_cents','refunded_cents'}
+    assert all('customer_id' not in str(call) and 'note' not in str(call) for call in calls)

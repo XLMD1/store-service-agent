@@ -73,6 +73,10 @@ class InboundParameters(StrictModel):
     basis_note: str = Field(default='', max_length=1000)
 
 
+class OutboundParameters(InboundParameters):
+    customer_id: UUID | None = None
+
+
 class ReserveParameters(InboundParameters):
     customer_id: UUID | None = None
     basis_kind: Literal['oral', 'deposit', 'paid'] | None = None

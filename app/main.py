@@ -1,10 +1,15 @@
+import asyncio
+from contextlib import asynccontextmanager, suppress
+from sqlalchemy.exc import SQLAlchemyError
 from fastapi import FastAPI, Request
+from app.inventory.reports import alert_summary
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 from app.updates import router as version_router
+from app.activity import router as activity_router
 from app.business_report import router as business_report_router
 from app.business_analysis import router as business_analysis_router
 
@@ -20,6 +25,9 @@ from app.service_records.router import router as service_records_router
 from app.service_records.archive import router as service_archive_router
 from app.service_records.agent import router as service_agent_router
 from app.work_fees.router import router as work_fees_router
+from app.billing import router as billing_router
+from app.sales import router as sales_router
+from app.service_records.tickets import router as tickets_router
 from app.knowledge.router import router as knowledge_router
 from app.knowledge.lookup import router as knowledge_lookup_router
 from app.knowledge.batch import router as knowledge_batch_router
@@ -27,9 +35,32 @@ from app.knowledge.repair import router as repair_router
 from app.knowledge.cases import router as repair_cases_router
 
 
+@asynccontextmanager
+async def inventory_monitor(app):
+    def refresh():
+        with app.state.sessions() as db:
+            return alert_summary(db)
+
+    async def monitor():
+        while True:
+            try:
+                app.state.stock_alerts = await asyncio.to_thread(refresh)
+            except SQLAlchemyError:
+                app.state.stock_alerts = None
+            await asyncio.sleep(300)
+
+    task = asyncio.create_task(monitor())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
 def create_app(settings: Settings | None = None):
     settings = settings or Settings.load()
-    app = FastAPI(title='门店助手 API', docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(lifespan=inventory_monitor, title='门店助手 API', docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.engine, app.state.sessions = create_database(settings)
 
@@ -50,6 +81,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(router)
     app.include_router(version_router)
     app.include_router(business_report_router)
+    app.include_router(activity_router)
     app.include_router(business_analysis_router)
     app.include_router(catalog_router)
     app.include_router(inventory_router)
@@ -60,6 +92,9 @@ def create_app(settings: Settings | None = None):
     app.include_router(service_archive_router)
     app.include_router(service_agent_router)
     app.include_router(work_fees_router)
+    app.include_router(billing_router)
+    app.include_router(sales_router)
+    app.include_router(tickets_router)
     app.include_router(knowledge_router)
     app.include_router(knowledge_lookup_router)
     app.include_router(knowledge_batch_router)

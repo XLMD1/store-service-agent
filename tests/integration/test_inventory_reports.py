@@ -6,7 +6,7 @@ from sqlalchemy import text
 from tests.integration.test_auth import csrf, login, create_user
 from tests.integration.test_inventory_opening import opening, draft, confirm, add
 from tests.integration.test_inventory_operations import opened, inbound
-from tests.integration.test_inventory_reservations import reservation_action
+from tests.integration.test_inventory_reservations import reservation_action, change
 from tests.integration.test_inventory_opening import balance
 
 
@@ -66,6 +66,9 @@ def test_report_validation_and_reconciliation_permission(application, opened):
         assert statistics(worker, params).status_code == 200
         assert worker.get('/api/inventory/documents').status_code == 200
         assert worker.get('/api/inventory/reconciliation').status_code == 403
+        assert worker.get('/api/inventory/alerts').status_code == 403
+        for action in ('preview', 'confirm'):
+            assert worker.post('/api/stock-count/' + action, headers=csrf(worker), json=[]).status_code == 403
 
 
 def test_reconciliation_checks_ledger_and_reservation_sums_and_unknown(application, opened):
@@ -128,3 +131,65 @@ def test_zeroed_inbound_remains_traceable_without_counting_as_new_inbound(opened
     assert len(docs) == 1 and docs[0]['id'] == receipt['business_id']
     assert docs[0]['original_quantity'] == 5 and docs[0]['effective_quantity'] == 0
     assert docs[0]['corrections'][0]['new_quantity'] == 0
+
+
+def test_stock_count_atomic_and_replay(opening, application):
+    client, params = opening
+    other = {**params, 'model_id': add(client, 'models', {'name': '样例B'})['id']}
+    for row in (params, other):
+        assert confirm(client, draft(client, row)).status_code == 200
+
+    def count(path, body):
+        return client.post('/api/stock-count/' + path, headers=csrf(client), json=body)
+
+    items = [dict(warehouse_id=row['warehouse_id'], model_id=row['model_id'], account_version=1,
+                  on_hand=n, basis_note='样例盘点') for row, n in [(params, 8), (other, 12)]]
+    assert count('preview', [{**items[0], 'on_hand': 2}]).status_code == 422
+    assert count('preview', [{**items[0], 'account_version': 2}]).status_code == 409
+    drafts = count('preview', items).json()
+    payload = [dict(operation_id=d['operation_id'], draft_id=d['id'], draft_version=d['version'],
+                    parameters=d['parameters']) for d in drafts]
+    payload.sort(key=lambda row: row['operation_id'])
+    assert count('confirm', [payload[0], {**payload[1], 'draft_version': 2}]).status_code == 409
+    assert all(balance(client, row)['on_hand'] == 10 for row in (params, other))
+    result = count('confirm', payload)
+    assert result.status_code == 200, result.text
+    assert count('confirm', payload).json() == result.json()
+    rows = client.get('/api/inventory/ledger?kind=adjustment').json()
+    assert sorted(row['on_hand_after'] for row in rows) == [8, 12]
+    assert client.get('/api/inventory/reconciliation').json()['consistent']
+    with application.state.sessions.begin() as db:
+        db.execute(text('UPDATE inventory_accounts SET on_hand=11'))
+    pending = count('preview', [{**items[0], 'account_version': 2, 'on_hand': 9}]).json()[0]
+    assert count('confirm', [dict(operation_id=pending['operation_id'], draft_id=pending['id'],
+        draft_version=pending['version'], parameters=pending['parameters'])]).status_code == 409
+
+
+def test_cross_warehouse_ledger_preserves_balances_and_customer_after_correction(opening):
+    client, params = opening
+    customer = params['opening_reservations'][0]['customer_id']
+    for row in [params, {**params, 'warehouse_id': add(client, 'warehouses', {'code':'M8','name':'样例库'})['id']}]:
+        assert confirm(client, draft(client, row)).status_code == 200
+    source = confirm(client, change(client, 'inventory_outbound', params, customer_id=customer)).json()
+    correction = client.post('/api/drafts', headers=csrf(client), json={'kind':'inventory_correction',
+        'parameters':{'document_id':source['business_id'], 'new_quantity':1, 'basis_note':'样例更正'}})
+    assert confirm(client, correction.json()).status_code == 200
+    assert len(client.get('/api/inventory/ledger?kind=opening').json()) == 2
+    url = '/api/inventory/ledger?customer_id=' + customer
+    rows = client.get(url).json()
+    assert [r['on_hand_after'] for r in rows] == [9, 8]
+    assert all(r['customer']=='示例客户甲' for r in rows)
+    assert client.get(url+'&offset=1&limit=1').json() == rows[1:]
+
+
+def test_count_rejects_inventory_change_after_preview(opened):
+    client, params = opened
+    preview = client.post('/api/stock-count/preview', headers=csrf(client), json=[{
+        'warehouse_id': params['warehouse_id'], 'model_id': params['model_id'],
+        'account_version': 1, 'on_hand': 7, 'basis_note': '样例盘点'}]).json()[0]
+    assert confirm(client, inbound(client, params)).status_code == 200
+    response = client.post('/api/stock-count/confirm', headers=csrf(client), json=[{
+        'operation_id': preview['operation_id'], 'draft_id': preview['id'],
+        'draft_version': preview['version'], 'parameters': preview['parameters']}])
+    assert response.status_code == 409
+    assert balance(client, params)['on_hand'] == 15

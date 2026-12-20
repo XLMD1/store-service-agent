@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.auth.service import now
 from app.catalog.models import ProductModel, Warehouse
 from app.inventory.models import InventoryAccount, InventoryDocument, Ledger, Reservation
+from app.inventory.reports import check_inventory
 from app.inventory.service import balance_result, reservation_result, stock_event_context
 
 CORRECTION_KINDS = {'inventory_adjustment', 'inventory_correction'}
@@ -22,6 +23,9 @@ def correction_preview(db, kind, params, *, locking=False, expected_versions=Non
         source = db.get(InventoryDocument, params['document_id'])
         if not source or source.kind not in ['inbound', 'outbound', 'pickup']:
             raise HTTPException(422, 'Choose an original inbound, outbound or pickup document')
+        from app.operations.models import Operation
+        if db.get(Operation, source.operation_id).result.get('sale_id'):
+            raise HTTPException(409, '该单属于多品要货单，不能单独更改出库数量')
         account = db.get(InventoryAccount, source.account_id)
         context = {'warehouse_id': account.warehouse_id, 'model_id': account.model_id, 'quantity': 1,
             'basis_note': params['basis_note'], 'occurred': {'precision': source.occurred_precision,
@@ -75,6 +79,10 @@ def apply_correction(db, user, op, draft, params):
     missing, preview, versions = correction_preview(db, draft.kind, params, locking=True, expected_versions=op.target_versions)
     if missing or versions != op.target_versions:
         raise HTTPException(409, 'Target changed; preview again')
+    if draft.kind == 'inventory_adjustment':
+        check = check_inventory(db, params['warehouse_id'], params['model_id'])
+        if check['consistent'] is not True:
+            raise HTTPException(409, '库存账面数据存在差异，请先核对流水和原单')
     account = db.scalar(select(InventoryAccount).where(InventoryAccount.warehouse_id == preview['warehouse']['id'],
                                                      InventoryAccount.model_id == preview['model']['id']))
     old_h, old_r = account.on_hand, account.reserved
@@ -84,6 +92,10 @@ def apply_correction(db, user, op, draft, params):
     selected = db.get(Reservation, source.reservation_id) if source and source.reservation_id else None
     old_quantity = source.effective_quantity if source else old_h
     if source:
+        if source.kind in ('outbound','pickup'):
+            from app.billing import active, entries
+            if any(r.kind=='goods' and r.details['source']==source.id for r in active(entries(db))):
+                raise HTTPException(409,'这张单已记货款，请先在客户账单中核对并撤销对应记录。')
         source.effective_quantity = params['new_quantity']
         source.version += 1
         if source.kind == 'pickup':

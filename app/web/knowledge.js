@@ -254,7 +254,7 @@ function bindManualSearch(form){
 }
 
 function manualIndexEditor(){
-  return `<details id="manual-page-index"><summary>登记本页检索词</summary>
+  return `<details id="manual-page-index"><summary>手工修正本页检索词</summary>
     <p class="muted" data-index-status role="status"></p>
     <form class="fields" hidden>
       ${field('原页标题','title','','required maxlength="200"')}
@@ -312,7 +312,7 @@ function bindManualIndex(editor,path){
 function manualBatchPanel(first,last,page){
   const start=Math.max(first,Math.min(last,page||first));
   const bounds=`required min="${first}" max="${last}"`;
-  return `<section class="panel" data-manual-batch><details><summary>批量识别检索词</summary>
+  return `<section class="panel" data-manual-batch><details><summary>批量识别与核对检索词</summary>
     <form class="fields" data-batch-range><div class="grid two">
       ${field('起始印刷页码','first_page',start,bounds,'number')}
       ${field('结束印刷页码','last_page',Math.min(last,start+4),bounds,'number')}
@@ -489,7 +489,7 @@ async function knowledgeDetail(id,params,route){
       <div><dt>版次</dt><dd>${esc(data.edition)}</dd></div>
       <div><dt>状态</dt><dd>${knowledgeStates[data.state]}</dd></div>
       <div><dt>适用型号</dt><dd>${esc(data.models.join('、'))}</dd></div></dl>
-    <a href="#knowledge">返回资料版本</a></section>
+    <a href="#knowledge">查看资料版本</a></section>
     ${canIndex?manualBatchPanel(first,last,Number.parseInt(params.get('page'),10)):''}
     <div class="grid opening-grid">
       <section class="panel"><h2 id="manual-page-title" aria-live="polite"></h2>
@@ -530,7 +530,7 @@ async function knowledgeDetail(id,params,route){
   if(canIndex)bindManualBatch($('[data-manual-batch]'),path);
   function goToPage(number){
     const target=url+number;
-    if(location.hash!==target)history.pushState(history.state,'',target);
+    if(location.hash!==target)history.pushState({...history.state,manualSteps:(history.state?.manualSteps||0)+1},'',target);
     viewer.showPage(number);
   }
   function pageStep(link,number,enabled){

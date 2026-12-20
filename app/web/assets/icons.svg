@@ -27,4 +27,113 @@
 <symbol id="chart" viewBox="0 0 24 24"><path d="M3 3v18h18M7 17v-5m5 5V7m5 10V4"/></symbol>
 <symbol id="clock" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 6v6l4 2"/></symbol>
 <symbol id="people" viewBox="0 0 24 24"><path d="M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM2 21v-2a8 6 0 0 1 16 0v2M17 5q6 3 1 7m1 3q3 1 3 6"/></symbol>
+<symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+<symbol id="cart" viewBox="0 0 24 24"><path d="M2 3h3l3 13h11l3-10H6m4 5h7"/><circle cx="9" cy="20" r="1.3"/><circle cx="18" cy="20" r="1.3"/></symbol>
+<symbol id="enter" viewBox="0 0 24 24"><path d="M3 12v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M12 3v12m-5-5 5 5 5-5"/></symbol>
+<symbol id="exit" viewBox="0 0 24 24"><path d="M3 12v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M12 15V3M7 8l5-5 5 5"/></symbol>
+<symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4M8 14h2m4 0h2m-8 3.5h2"/></symbol>
+<symbol id="shop" viewBox="0 0 40 40">
+ <g stroke="none"><path fill="#007c72" d="M5 14h30v17a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5Z"/>
+ <path fill="#11b299" d="M6 6a4 4 0 0 1 4-2h20q3 0 4 2l4 8a6 6 0 0 1-12 0 6 6 0 0 1-12 0 6 6 0 0 1-12 0Z"/>
+ <path fill="#62dec0" d="M16 4h8l2 10a6 6 0 0 1-12 0Z"/></g>
+ <path d="M13 26q7 8 14-1" stroke="#fff" stroke-width="3.4" fill="none"/>
+</symbol>
+<!-- Home metrics: local spot illustrations, no external font or asset requests. -->
+<symbol id="spot-tasks" viewBox="0 0 112 88">
+ <g stroke="none">
+  <ellipse fill="#d8f5ef" cx="55" cy="74" rx="46" ry="8"/>
+  <rect x="17" y="16" width="77" height="59" rx="10" fill="#36b29f"/>
+  <rect x="21" y="16" width="70" height="54" rx="7" fill="#d0f6ed"/>
+  <path fill="#008d7c" d="M17 33v-9q0-9 10-9h57q10 0 10 9v9Z"/>
+  <path d="M36 10v11m38-11v11" stroke="#64dac4" stroke-width="7"/>
+  <path d="M33 44h5m10 0h5m10 0h5M33 56h5m10 0h5" stroke="#66bfaf" stroke-width="6"/>
+  <circle cx="82" cy="58" r="18" fill="#009f88"/>
+  <path d="m74 58 6 6 10-12" stroke="#fff" stroke-width="4" fill="none"/>
+ </g>
+</symbol>
+<symbol id="spot-compose" viewBox="0 0 112 88">
+ <g stroke="none">
+  <ellipse fill="#ffefdc" cx="57" cy="75" rx="46" ry="8"/>
+  <rect x="21" y="13" width="59" height="62" rx="8" fill="#eda439"/>
+  <rect x="27" y="18" width="47" height="51" rx="4" fill="#fff6de"/>
+  <rect x="37" y="8" width="26" height="14" rx="6" fill="#ffcb68"/>
+  <path d="M36 33h28M36 43h21m-21 10h14" stroke="#f6c977" stroke-width="4"/>
+  <path d="m62 61 29-36 10 8-29 36-13 4Z" fill="#ffbf4a"/>
+  <path d="m62 61 10 8-13 4Z" fill="#a56132"/>
+  <path d="m90 27 5-6q2-3 5-1l5 4q3 2 0 5l-5 6Z" fill="#f58c4b"/>
+ </g>
+</symbol>
+<symbol id="spot-clock" viewBox="0 0 112 88">
+ <g stroke="none">
+  <ellipse fill="#e6effe" cx="56" cy="75" rx="45" ry="7"/>
+  <circle cx="60" cy="42" r="35" fill="#4079d9"/>
+  <circle cx="54" cy="42" r="35" fill="#80b3ff"/>
+  <circle cx="54" cy="42" r="28" fill="#f4f9ff"/>
+  <path d="M54 24v18l13 9" stroke="#447bd7" stroke-width="5" fill="none"/>
+  <circle cx="54" cy="42" r="4" fill="#3165bc"/>
+  <path d="M20 27 8 27M15 38H5m11 11h-5" stroke="#bcd6ff" stroke-width="4"/>
+ </g>
+</symbol>
+<symbol id="spot-stock" viewBox="0 0 112 88">
+ <g stroke="none">
+  <ellipse fill="#e5f5f1" cx="55" cy="71" rx="48" ry="10"/>
+  <path fill="#4eb4a4" d="m10 55 43-14 49 14v7L58 79 10 64Z"/>
+  <path fill="#98e2d0" d="m10 55 43-16 49 16-44 17Z"/>
+  <path fill="#188e80" d="m58 72 44-17v7L58 79Z"/>
+  <path fill="#61ccba" d="m18 29 36-15 39 15v25L57 69 18 55Z"/>
+  <path fill="#b3f0dd" d="m18 29 36-15 39 15-36 15Z"/>
+  <path fill="#22aa96" d="m57 44 36-15v25L57 69Z"/>
+  <path fill="#008470" d="m33 23 9-4 38 15-9 4Zm38 15 9-4v12l-9 4Z"/>
+  <path fill="#ecfff8" d="m24 44 15 5v8l-15-5Z"/>
+  <circle cx="82" cy="22" r="19" fill="#fff"/>
+  <circle cx="82" cy="22" r="16" fill="#009984"/>
+  <path d="M82 13v17m-7-7 7 7 7-7" fill="none" stroke="white" stroke-width="3.5"/>
+ </g>
+</symbol>
+<symbol id="spot-box" viewBox="0 0 112 88">
+ <g stroke="none">
+  <ellipse fill="#fff1d9" cx="56" cy="73" rx="50" ry="9"/>
+  <path d="M6 39h24M2 48h21M10 57h16" fill="none" stroke="#ffcf78" stroke-width="3.5"/>
+  <path fill="#ec8d22" d="M20 24h51v39H16Z"/>
+  <path fill="#ffc664" d="M16 19a4 4 0 0 1 4-4h43v45H16Z"/>
+  <path fill="#ffe7ab" d="M16 19q0-4 5-4l10-4h41l-9 6H20Z"/>
+  <path fill="#f8a834" d="m63 17 9-6v46l-9 4Z"/>
+  <path fill="#eb831d" d="M66 31h19a7 7 0 0 1 6 3l12 17v14H65Z"/>
+  <path fill="#ffaf39" d="M65 31h15a6 6 0 0 1 5 3l11 17v14H65Z"/>
+  <path fill="#496c77" d="M72 36h9l9 13H72Zm15 0h3l10 13h-4Z"/>
+  <path fill="#fff7e4" d="M89 55h7v5h-7Z"/>
+  <rect fill="#a75c2c" x="12" y="61" width="94" height="6" rx="3"/>
+  <path d="M28 38h22m-8-8 8 8-8 8" stroke="#fff" stroke-width="4" fill="none"/>
+  <circle fill="#3f5565" cx="32" cy="66" r="11"/><circle fill="#3f5565" cx="81" cy="66" r="11"/>
+  <circle fill="#ffe4b5" cx="32" cy="66" r="5"/><circle fill="#ffe4b5" cx="81" cy="66" r="5"/>
+ </g>
+</symbol>
+<symbol id="spot-archive" viewBox="0 0 112 88">
+ <g stroke="none">
+  <ellipse fill="#e8f0ff" cx="56" cy="73" rx="46" ry="9"/>
+  <path fill="#407de1" d="M14 22a6 6 0 0 1 6-6h23l9 9h34q6 0 6 6v34l-9 7H24q-7 0-7-7Z"/>
+  <rect x="25" y="15" width="54" height="48" rx="5" fill="#c7dcff" transform="rotate(-9 52 39)"/>
+  <rect x="30" y="13" width="53" height="48" rx="5" fill="#edf5ff" transform="rotate(5 56 37)"/>
+  <path d="m40 23 29 2m-30 6 18 1" stroke="#9dbff3" stroke-width="3" fill="none"/>
+  <path fill="#9cc7ff" d="M18 69 23 39q1-5 6-5h64q5 0 4 6L89 68Z"/>
+  <path fill="#689ff0" d="M17 66 23 42q1-5 6-5h64q6 0 4 6l-7 25q-1 4-6 4H24q-7 0-7-6"/>
+  <rect x="31" y="45" width="20" height="6" rx="3" fill="#f7fcff"/>
+  <circle cx="85" cy="60" r="19" fill="#fff"/><circle cx="85" cy="60" r="16" fill="#3673d7"/>
+  <path d="M85 52v16m-8-8h16" stroke="#fff" stroke-width="3.5"/>
+ </g>
+</symbol>
+<symbol id="spot-wallet" viewBox="0 0 112 88">
+ <g stroke="none">
+  <ellipse fill="#f1ecfc" cx="56" cy="72" rx="47" ry="10"/>
+  <path fill="#7051c0" d="M14 32q0-7 7-9L73 9q7-1 7 6v50H14Z"/>
+  <path fill="#b0a0f6" d="m23 30 46-15q4-1 5 4l3 14Z"/>
+  <path fill="#ebebff" d="m32 32 51-13q4-1 4 4v21Z"/>
+  <rect x="14" y="28" width="81" height="44" rx="9" fill="#9b82ed"/>
+  <path fill="none" stroke="#d3c6ff" stroke-width="1.5" stroke-dasharray="3 4" d="M22 35h65M22 65h65"/>
+  <path fill="#6950c3" d="M79 40h20v20H79a10 10 0 0 1 0-20Z"/>
+  <circle cx="81" cy="50" r="4" fill="#efeaff"/>
+  <circle cx="26" cy="60" r="17" fill="#eb9b34"/><circle cx="24" cy="58" r="17" fill="#ffce68"/>
+  <path stroke="#fff3c3" stroke-width="2.8" d="m18 50 6 7 6-7m-6 7v10m-6-10h12m-12 5h12" fill="none"/>
+ </g>
+</symbol>
 </svg>

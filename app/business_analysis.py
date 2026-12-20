@@ -22,13 +22,15 @@ router = APIRouter()
 STOCK = 'get_inventory_report'
 SERVICE = 'get_service_report'
 FEES = 'get_worker_fee_report'
-Tool = Literal['get_inventory_report', 'get_service_report', 'get_worker_fee_report']
+BILL = 'get_customer_bill_report'
+Tool = Literal['get_inventory_report', 'get_service_report', 'get_worker_fee_report', 'get_customer_bill_report']
 DATES = {'今天': 'today', '今日': 'today', '昨天': 'yesterday', '昨日': 'yesterday',
          '最近7天': 'last7', '近7天': 'last7', '最近一周': 'last7', '近七天': 'last7',
          '这个月': 'month', '本月': 'month', '上个月': 'last_month', '上月': 'last_month'}
 TOPICS = {
     STOCK: ('库存', '入库', '进货', '出库', '预留', '可售', '提货', '缺货'),
     SERVICE: ('售后', '档案', '归档', '服务记录'),
+    BILL: ('应收','收款','实收','退款','预收','客户余额','预付','多付','货款','客户欠款','欠款','客户欠','客户还欠','未收'),
     FEES: ('工费', '干了多少活', '工作量', '工单', '安装', '维修', '待付', '没结', '未结', '已付', '已扣', '欠', '师傅'),
 }
 LABELS = {
@@ -36,7 +38,9 @@ LABELS = {
     'on_hand': '当前在库', 'pickup': '预留提货', 'blocked': '有预留且可售为零的库房型号组合',
     'archived': '新增档案', 'serviced': '实际服务', 'imprecise_dates': '日期待核实',
     'jobs': '参与工单', 'installation': '安装工单', 'repair': '维修工单', 'review_count': '待核对申报',
-    'confirmed_cents': '核定工费', 'payable_cents': '本期工作仍待付', 'outstanding_cents': '当前全部待付',
+    'confirmed_cents': '已确认工费', 'payable_cents': '本期工作仍待付', 'outstanding_cents': '当前全部待付',
+    'charged_cents':'本期新增应收','received_cents':'本期收款含代收','refunded_cents':'本期退款',
+    'due_cents':'截至期末客户还欠','advance_cents':'截至期末客户余额',
     'paid_cents': '门店已付', 'deducted_cents': '代收款已扣',
 }
 ADVICE = {
@@ -59,7 +63,7 @@ class Window(Input):
 
 
 class Context(Window):
-    tools: list[Tool] = Field(min_length=1, max_length=3)
+    tools: list[Tool] = Field(min_length=1, max_length=4)
     warehouse: UUID | None = None
     model: UUID | None = None
     worker: UUID | None = None
@@ -72,7 +76,7 @@ class Question(Window):
 
 
 class Plan(Input):
-    tools: list[Tool] = Field(min_length=1, max_length=3)
+    tools: list[Tool] = Field(min_length=1, max_length=4)
     focus: list[str] = Field(default_factory=list, max_length=4)
 
 
@@ -122,11 +126,13 @@ def resolve(db, payload):
     ranking = '最多' in text or '排名' in text
     overview = any(word in text for word in ('业务', '经营', '异常', '概览'))
     topics = [word for words in TOPICS.values() for word in words if word in text]
+    if '欠款' in topics or '客户欠' in topics or '客户还欠' in topics:
+        topics = [word for word in topics if word != '欠']
     signals = [tool for tool, words in TOPICS.items() if any(word in topics for word in words)]
     if ranking and ('型号' not in text or '出库' not in text):
         raise Clarify('目前支持按出库量查看型号排名，请问“哪个型号出库最多”。')
     words = [word for group in TOPICS.values() for word in group] + [
-        '业务', '经营', '概览', '异常', '分析', '统计', '对比', '相比', '上期', '变化', '情况', '多少',
+        '客户', '业务', '经营', '概览', '异常', '分析', '统计', '对比', '相比', '上期', '变化', '情况', '多少',
         '怎么样', '有哪些', '帮我', '查一下', '看看', '只看', '还有', '有', '几个', '几单', '几台', '多少钱',
         '多少活', '哪个', '型号', '最多', '排名', '全部', '全店', '门店', '怎么', '请', '的', '呢', '吗',
         '和', '了', '还', '钱', '查', '看', '单', '台', '件', '比', '与', '总共', '一共', '最近',
@@ -145,7 +151,7 @@ def resolve(db, payload):
         elif prior and (dates or any(k in payload.question for k in ('上期', '对比', '全店', '全部'))):
             tools = prior.tools
         else:
-            raise Clarify('请说明要查库存、售后还是工费。')
+            raise Clarify('请说明要查库存、售后、客户账款还是工费。')
     ranking = ranking or bool(prior and prior.ranking and not signals and not overview and STOCK in tools)
     names = {}
     for key, compatible in [('worker', FEES in tools), ('warehouse', STOCK in tools),
@@ -218,11 +224,18 @@ def get_service_report(db, ctx, names, current, previous):
 def get_worker_fee_report(db, ctx, names, current, previous):
     filters = [Fee.worker_id == str(ctx.worker)] if ctx.worker else []
     values, old = [fees(db, *period, filters) for period in (current, previous)]
-    outstanding = db.scalar(select(total(Fee.confirmed_cents, Fee.state == 'payable')).where(*filters))
+    from app.business_report import outstanding_amount
+    outstanding = outstanding_amount(db, filters)
     return [fact(k, v, old[k]) for k, v in values.items()] + [fact('outstanding_cents', outstanding)]
 
 
-TOOLS = {STOCK: get_inventory_report, SERVICE: get_service_report, FEES: get_worker_fee_report}
+def get_customer_bill_report(db, ctx, names, current, previous):
+    from app.billing import customer_metrics
+    values, old = [customer_metrics(db,*period) for period in (current,previous)]
+    return [fact(k,v,old[k]) for k,v in values.items()]
+
+
+TOOLS = {BILL: get_customer_bill_report, STOCK: get_inventory_report, SERVICE: get_service_report, FEES: get_worker_fee_report}
 
 
 def authorize(db, request):
@@ -253,7 +266,7 @@ def analyze(payload: Question, request: Request):
         try:
             answer, _ = provider.complete_json(
                 '根据 topics 选择必要的只读工具，每种一次。库存、型号出库走 inventory，售后档案走 service，'
-                '安装维修工单和工费走 worker_fee，经营概览用全部。按问题选择最多4个相关指标的英文键。'
+                '安装维修工单和工费走 worker_fee，客户账款走 customer_bill，经营概览用全部。按问题选择最多4个相关指标的英文键。'
                 '只输出 JSON {"tools":["工具全名"],"focus":["指标键"]}。',
                 {'allowed': list(TOOLS), 'topics': hints, 'metrics': LABELS, 'period': ctx.period,
                  'ranking': ctx.ranking, 'filters': sorted(names)})

@@ -1,5 +1,8 @@
 // The application uses ordered classic scripts with shared globals, not modules.
 const shared = [
+  'taskCenterPage', 'centerTabs', 'ticketAction', 'feeEvents', 'agentMonthChange', 'businessReportPage', 'ticketsPage','ticketViews',
+  'ticketLink', 'ticketDevice', 'ticketLabels', 'printBill', 'salesPage','saleCards','saleOrders','checkoutFields','bindCheckout','billSelect','billMethods','billDialog','billEntry','billKinds', 'billingPage', 'bindBatchPay', 'customerBill', 'ticketBilling', 'customerLink', 'feePath', 'feeMoneyField', 'feeCents', 'Blob', 'feeMoney', 'feeDetailLink',
+  'feeStatuses', 'reportFields', 'bindFeeItems', 'reportPayload',
   '$', 'esc', 'icon', 'state', 'renderVersion', 'canOpen', 'stamp', 'localTime',
   'notify', 'api', 'field', 'check', 'options', 'select', 'metrics', 'shell',
   'loginPage', 'reservationRow', 'openingParams', 'receiptPanel', 'openingPage',
@@ -7,18 +10,19 @@ const shared = [
   'canInbound', 'occurredText', 'inboundMissing', 'localInboundTime',
   'inboundParameters', 'inboundReceipt', 'inboundImpact', 'inboundPage', 'pendingPage',
   'movementTypes', 'hasPermission', 'movementLink', 'outboundEntry', 'movementParameters',
-  'basisLabel', 'reservationDetails', 'movementReceipt', 'movementTimeFields',
+  'basisLabel', 'reservationDetails', 'movementReceipt', 'movementTimeFields', 'bindMovementTime', 'showMovementBoundary',
   'movementPage', 'reservationsPage', 'ledgerPage', 'warehouseCandidates',
-  'inventoryResults', 'inventoryPage', 'correctionNames', 'documentNames',
+  'stockAlerts','stockTabs','stockCountPage','stockReportTabs','inventoryResults', 'inventoryPage', 'correctionNames', 'documentNames',
   'correctionParameters', 'correctionReceipt', 'correctionPage', 'reconciliationPage',
   'coverageNames', 'statisticsPage', 'catalogPage', 'customersPage',
   'isMockMode', 'homePage', 'serviceDraftPage', 'serviceSearchPage',
   'workFeesPage','workFeePage','technicianAccountsPage','knowledgePage','openManualPreview','repairAssistantPage','photoBase64',
-  'serviceAgentPage','serviceTaskPage','serviceTaskPath','serviceTaskHref','serviceContactTitle','serviceContactLine','serviceHistoryLink','serviceRecordFacts','serviceReviewLink',
+  'serviceAgentPage','serviceTaskPage','serviceTaskPath','serviceTaskHref','archiveCustomerFields','archiveCustomerChoice','customerLabel','customerWarning','customerCandidates','serviceContactTitle','serviceContactLine','serviceHistoryLink','serviceRecordFacts','serviceReviewLink',
   'serviceDetailPage', 'repairPage', 'settingsPage', 'customerPage',
   'sourcesPage','sourcePage','sourceDraftReviewPage','archiveSearchPage','archiveHistoryPage','renderArchiveControls','agentHomePage','agentTaskPage','agentTaskRows','bindAgentDeletes','agentSettingsPage','ServiceMockStore', 'servicePendingItems', 'resetServiceMock', 'loadCatalog', 'render',
 ];
 const browser = [
+  'DOMMatrix', 'Option',
   'window', 'document', 'location', 'navigator', 'history', 'fetch', 'Headers',
   'Request', 'Response', 'FormData', 'URL', 'URLSearchParams', 'AbortController',
   'MutationObserver', 'FileReader', 'Event', 'CustomEvent', 'HTMLElement', 'HTMLSelectElement',

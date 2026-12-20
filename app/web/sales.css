@@ -1,0 +1,62 @@
+.sale-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,30%);align-items:start;gap:20px}
+.sale-layout aside {position:sticky;top:18px;border-top:3px solid var(--primary)}
+.sale-layout h2,.sale-card p {margin:0}
+.sale-line,.sale-card {padding:18px;border:1px solid var(--line);border-radius:14px;margin-bottom:12px;overflow-wrap:anywhere}
+#sale-lines:empty::before {content:'先添加商品，也可以只开配件。';display:block;padding:32px 10px;text-align:center;border:1px dashed #afc4c5;border-radius:12px;color:var(--muted);background:var(--wash)}
+.sale-line {background:var(--wash)}
+.sale-line[data-part=yes] {background:#f8f6fe;border-color:#e3ddf4}
+.sale-line header,.sale-card header,.sale-item,.sale-actions,.sale-line footer,.sale-launch,.sale-stats>div {
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap
+}
+.sale-line header {color:var(--primary);margin-bottom:10px}
+.sale-line[data-part=yes] header {color:#65469a}
+.sale-line header button {min-height:34px;background:transparent;color:var(--muted);border:0}
+.sale-line header button:hover {background:#ffece9;color:#952d1b}
+.sale-fields {display:grid;grid-template-columns:1.4fr 1.2fr 1fr 1fr;gap:12px}
+.sale-fields label {min-width:0;font-size:14px;font-weight:600}
+.sale-fields :is(input,select) {display:block;margin-top:6px;width:100%;min-width:0;background:white}
+.sale-line footer {margin-top:14px;justify-content:flex-end;font-size:14px}
+.sale-line footer span {margin-right:auto}
+.sale-line output,.sale-item b {font-size:17px;font-weight:700}
+.sale-item {padding:14px 0;border-top:1px solid var(--line)}
+.sale-card header {padding-bottom:14px}
+.sale-card header strong {font-size:19px}
+.sale-card header b,.sale-net strong,.sale-stats b {font-size:22px;color:var(--primary);font-variant-numeric:tabular-nums}
+.sale-card small,.sale-layout small,.sale-stats small {display:block;color:var(--muted);line-height:1.6;margin-top:4px}
+.sale-card .sale-item>div:last-child {text-align:right}
+.sale-actions {justify-content:flex-end;padding-block:10px}
+.sale-actions button,.sale-line button,.sale-card button {width:auto}
+.sale-layout .sale-actions button {flex:1;background:var(--primary-soft);color:var(--primary)}
+.sale-layout .sale-actions button:hover {background:#c3e7df;color:var(--primary-hover)}
+.sale-card .sale-item details {margin:0;min-width:0}
+.sale-net,.sale-launch,.sale-stats>div {padding:18px;background:var(--primary-soft);border-radius:12px}
+.sale-net strong,.sale-stats b {display:block;margin-top:6px}
+.sale-net strong {font-size:30px}
+.sale-launch {margin-bottom:16px}
+.sale-launch span {margin-right:auto;color:var(--muted)}
+.sale-stats>div {margin:12px 0}
+@media(max-width:1100px){.sale-fields {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:820px){
+  .sale-layout {grid-template-columns:minmax(0,1fr);gap:14px}
+  .sale-layout aside {position:static}
+  .sale-card,.sale-line {padding:12px}
+  .sale-layout .sale-actions button {padding-inline:5px;font-size:14px;white-space:nowrap}
+  .sale-card .sale-item>div:last-child {text-align:left}
+  .sale-card .sale-actions button {flex:1}
+}
+
+.sale-checkout {display:grid;gap:12px;margin-block:12px;min-width:0}
+.checkout-summary {display:grid;grid-template-columns:1fr auto;align-items:center;padding:14px 16px;background:var(--primary-soft);border-radius:12px}
+.checkout-summary strong {font-size:22px;font-variant-numeric:tabular-nums}
+.checkout-summary small:not(:empty) {grid-column:1/-1;margin-top:6px}
+.checkout-cash {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px}
+.checkout-cash button {width:auto;margin:0}
+.checkout-balance {font-size:14px;font-weight:600;line-height:1.7;overflow-wrap:anywhere}
+.sale-checkout [hidden] {display:none}
+
+.sale-prepaid {display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 16px;padding:12px 14px;margin-block:12px;background:#ecf8f4;color:#116452;border-radius:10px;font-variant-numeric:tabular-nums}
+.sale-checkout [data-refund] .check {margin-top:12px}
+
+.sale-card,.sale-line,.sale-checkout {font-variant-numeric:tabular-nums}
+.sale-line output,.checkout-summary [data-charge-total] {color:var(--primary-hover)}
+.sale-card .sale-item:hover {background:var(--row-hover)}

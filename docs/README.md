@@ -1,5 +1,11 @@
 # 项目文档入口
 
+[老板与师傅操作手册](guides/store-workflow-2026-12-14.html) · 下载后在浏览器打开，可按角色筛选、搜索和打印。
+
+[M7 业务整合](plans/development-plan-v1.0.md#m7-业务整合) · [页面记录](design/design-resources.html#m7)
+
+[M6 售后业务闭环与客户管理升级](plans/development-plan-v1.0.md#m6-售后业务闭环与客户管理升级)覆盖客户档案、报修、派工、维修辅助、工费及回访。[工单页面与验证记录](design/design-resources.html#m602)。
+
 按当前任务选择入口，不必通读全部文档。需求、实现设计和任务进度各维护一份主文档，避免在多个文件中重复修改同一事实。
 
 ## 三份主文档
