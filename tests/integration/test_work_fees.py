@@ -55,6 +55,9 @@ def test_actual_work_report_requires_owner_review(application):
         assert approved.status_code == 200, approved.text
         assert approved.json()['state'] == 'payable'
         assert approved.json()['confirmed_cents'] == 5000
+        assert owner.get(BASE).json()['claim_summary'] == {'claimed':6000,'confirmed':5000,'count':1}
+        assert owner.get(BASE+'?state=review').json()['claim_summary']['count'] == 0
+        assert owner.get(BASE+'?basis=settled').json()['claim_summary'] is None
         assert worker.get(BASE + '/overview').json()['payable'] == 5000
         history = worker.get(BASE + '/' + fee['id']).json()
         assert history['claimed_cents'] == 6000

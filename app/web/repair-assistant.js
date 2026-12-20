@@ -12,7 +12,7 @@ async function repairAssistantPage(){
   if(route!==location.hash)return;
   shell('维修辅助','查故障含义，结合现场情况继续追问',`<div class="grid service-compare">
     <section class="panel"><form id="repair-ask" class="fields">
-      ${ticket?`<a href="${ticketLink(ticket.id)}">‹ 返回工单</a><small>请核对设备型号和现象，查询时不附带客户资料。工单型号 · ${esc(ticket.fields.model||'待确认')}</small>`:''}
+      ${ticket?`<a href="${ticketLink(ticket.id)}">查看原工单</a><small>请核对设备型号和现象，查询时不附带客户资料。工单型号 · ${esc(ticket.fields.model||'待确认')}</small>`:''}
       <label class="field"><span>完整型号</span><select name="model"><option value="">型号待确认</option>
         ${models.map(model=>`<option value="${esc(model)}">${esc(model)}</option>`).join('')}
       </select></label>

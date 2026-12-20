@@ -31,8 +31,8 @@ class WorkerFee(Base):
     __table_args__ = (
         UniqueConstraint('work_id', 'worker_id', name='uq_worker_fee_work_worker'),
         CheckConstraint(
-            "(state IN ('assigned', 'review') AND confirmed_cents IS NULL) OR "
-            "(state IN ('payable', 'deducted', 'paid') AND confirmed_cents IS NOT NULL AND confirmed_cents >= 0)",
+            "(state IN ('assigned','review','returned','cancelled') AND confirmed_cents IS NULL) OR "
+            "(state IN ('payable','deducted','paid','mixed','free') AND confirmed_cents IS NOT NULL AND confirmed_cents >= 0)",
             name='ck_worker_fee_state_amount',
         ),
     )
@@ -47,6 +47,18 @@ class WorkerFee(Base):
     claimed_cents: Mapped[int | None] = mapped_column(Integer)
     confirmed_cents: Mapped[int | None] = mapped_column(Integer)
     settlement: Mapped[dict | None] = mapped_column(JSONB)
+
+
+class BillingEntry(Base):
+    __tablename__ = 'billing_entries'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    customer_id: Mapped[str | None] = mapped_column(ForeignKey('customers.id'), index=True)
+    actor_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    kind: Mapped[str] = mapped_column(String(20))
+    day: Mapped[date] = mapped_column(Date, index=True)
+    amount: Mapped[int] = mapped_column(Integer)
+    details: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class FeeEvent(Base):

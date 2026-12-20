@@ -21,15 +21,44 @@ def preview(client, path, version=1, contact_id=None):
                        json={'version': version, **association})
 
 
-def confirm(client, path, operation):
+def confirm(client, path, operation, **choice):
     return client.post(path + '/archive-confirm', headers=csrf(client),
-                       json={'operation_id': operation, 'confirmed': True})
+                       json={'operation_id': operation, 'confirmed': True, **choice})
 
 
 def search(client, query):
     result = client.post('/api/service-records/search', headers=csrf(client), json={'q': query})
     assert result.status_code == 200, result.text
     return result.json()
+
+
+def test_archive_requires_review_for_same_phone_and_rechecks_changes(application):
+    with TestClient(application) as owner:
+        login(owner)
+        directory = '/api/catalog/customer-directory'
+        first, _ = draft_path(owner, phone='13800001234', address='样例甲', problem='漏水')
+        archive(owner, first)
+        customer, = owner.get(directory).json()
+        assert customer['id']
+        second, _ = draft_path(owner, phone='138-0000-1234', address='样例乙', problem='漏水')
+        info = preview(owner, second).json()
+        assert info['ownership']['customers'][0]['id'] == customer['id']
+        decision = dict(operation_id=info['operation_id'], confirmed=True)
+        def submit_choice(**choice):
+            return owner.post(second+'/archive-confirm', headers=csrf(owner), json={**decision, **choice})
+        assert submit_choice().status_code == 409
+        assert submit_choice(customer_id=str(uuid4())).status_code == 409
+        owner.post('/api/catalog/customers', headers=csrf(owner),
+                   json=dict(display_name='样例乙',phone='13800001234',confirmed=True))
+        assert submit_choice(customer_id=customer['id']).status_code == 409
+        decision['operation_id'] = preview(owner, second).json()['operation_id']
+        assert submit_choice(customer_id=customer['id'],create_customer=True).status_code == 422
+        result = submit_choice(customer_id=customer['id'])
+        assert result.status_code == 200, result.text
+        assert submit_choice(customer_id=customer['id']).json() == result.json()
+        rows = owner.get(directory).json()
+        assert len(rows) == 2 and all(r['id'] for r in rows)
+        assert len(next(r for r in rows if r['id']==customer['id'])['contacts']) == 2
 
 
 def test_directory_filters_and_worker_scope(application):
@@ -52,6 +81,9 @@ def test_directory_filters_and_worker_scope(application):
         assert len(directory(q='1234').json()['items']) == 2
         for q in ('王先', 'g28', 'e3', '不热', '样例一'):
             assert directory(q=q).json()['items'][0]['id'] == one['contact_id']
+        assert directory(model='g28', error_code='e3').json()['items'][0]['id'] == one['contact_id']
+        assert not directory(model='G28',error_code='E30').json()['items']
+        assert not directory(model='G28',error_code='E3',repair_date='2026-11-02').json()['items']
         assert not directory(q='%').json()['items']
         assert not directory(q='二号', repair_date='2026-11-01').json()['items']
         assert directory(q='样例', repair_date='2026-11-01').json()['items'][0]['id'] == one['contact_id']
@@ -71,7 +103,8 @@ def test_directory_filters_and_worker_scope(application):
 def archive(client, path, **options):
     reviewed = preview(client, path, **options)
     assert reviewed.status_code == 200, reviewed.text
-    result = confirm(client, path, reviewed.json()['operation_id'])
+    choice = {'create_customer': True} if 'ownership' in reviewed.json() and not options.get('contact_id') else {}
+    result = confirm(client, path, reviewed.json()['operation_id'], **choice)
     assert result.status_code == 200, result.text
     return result.json()
 

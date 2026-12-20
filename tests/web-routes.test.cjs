@@ -13,10 +13,65 @@ async function harness(){
   vm.runInContext(scripts+'\nwindow.testApp={render,state,serviceStore};',dom.getInternalVMContext());await new Promise(resolve=>setImmediate(resolve));
   return {dom,w,d:w.document,network:()=>network};
 }
-const routes=[['home','工作台'],['pending','待核对'],['service-draft','售后草稿核对'],['service-search','售后档案'],['service-detail?customer=demo-c1','售后档案详情'],['repair-assistant','维修辅助'],['settings','资料与设置'],['inventory','库存'],['opening','期初建账'],['inbound','入库登记'],['movement?kind=inventory_outbound','普通出库'],['movement?kind=reservation_create','办理留货'],['reservations','预留查询'],['ledger','库存流水'],['statistics','进货统计'],['correction','原单数量更正'],['correction?kind=inventory_adjustment','盘点调整'],['reconciliation','库存对账'],['catalog','库房与型号'],['customers','客户资料'],['reserved-pickup','预留查询'],['inbound-statistics','进货统计']];
+const routes=[['home','工作台'],['pending','待核对'],['service-draft','售后草稿核对'],['service-search','售后档案'],['service-detail?customer=demo-c1','售后档案详情'],['repair-assistant','维修辅助'],['settings','资料与设置'],['inventory','库存'],['opening','期初建账'],['inbound','入库登记'],['movement?kind=inventory_outbound','普通出库'],['movement?kind=reservation_create','办理留货'],['reservations','留货管理'],['ledger','库存流水'],['statistics','进货统计'],['correction','原单数量更正'],['correction?kind=inventory_adjustment','盘点调整'],['reconciliation','库存对账'],['catalog','库房与型号'],['customers','客户资料'],['reserved-pickup','留货管理'],['inbound-statistics','进货统计']];
+test('全站返回按浏览器条目逐级回退，保留参数并隔离账号',async()=>{
+  const {dom,w,d}=await harness();
+  async function navigate(action){
+    const changed=new Promise(resolve=>w.addEventListener('hashchange',resolve,{once:true}));
+    action();
+    await changed;
+    await new Promise(resolve=>setImmediate(resolve));
+  }
+  try{
+    const back=()=>d.querySelector('.top .page-back');
+    await navigate(()=>{w.location.hash='service-search?q=test';});
+    await navigate(()=>{w.location.hash='inventory';});
+    await navigate(()=>{w.location.hash='reservations';});
+    assert.equal(back().hash,'#inventory');
+    await w.testApp.render();
+    await navigate(()=>back().click());
+    assert.equal(w.location.hash,'#inventory');
+    assert.equal(back().hash,'#service-search?q=test');
+    await navigate(()=>back().click());
+    assert.equal(w.location.hash,'#service-search?q=test');
+    assert.equal(back().hash,'#home');
+    await navigate(()=>w.history.forward());
+    assert.equal(back().hash,'#service-search?q=test');
+    w.testApp.state.user={...w.testApp.state.user,id:'different-user'};
+    await w.testApp.render();
+    assert.equal(back(),null);
+  }finally{dom.window.close();}
+});
+
+test('侧栏切换一级页不串联，未保存的客户资料可以取消离开',async()=>{
+  const {dom,w,d}=await harness();
+  try{
+    async function click(selector){
+      const ready=new Promise(resolve=>w.addEventListener('hashchange',resolve,{once:true}));
+      d.querySelector(selector).click();
+      await ready;
+      await new Promise(resolve=>setImmediate(resolve));
+    }
+    await click('.desktop-sidebar a[href="#inventory"]');
+    assert.equal(d.querySelector('.page-back'),null);
+    await click('.desktop-sidebar a[href="#customers"]');
+    const input=d.querySelector('#customer-form input');
+    input.value='样例';
+    input.dispatchEvent(new w.Event('input',{bubbles:true}));
+    w.confirm=()=>false;
+    d.querySelector('.page-back').click();
+    assert.equal(w.location.hash,'#customers');
+    assert.equal(input.value,'样例');
+    w.confirm=()=>true;
+    await click('.desktop-sidebar a[href="#reservations"]');
+    assert.equal(d.querySelector('.page-back'),null);
+    assert.ok(d.querySelector('.mobile-primary'));
+  }finally{dom.window.close();}
+});
+
 test('all listed routes mount actual mock pages, shared selectors and no network calls',async()=>{
   const {dom,w,d,network}=await harness();
-  try{for(const [route,title]of routes){w.history.replaceState(null,'','#'+route);await w.testApp.render();assert.equal(d.querySelector('h1')?.textContent,title,route);assert.equal(d.querySelector('#notice').hidden,true,route+': '+d.querySelector('#notice').textContent);assert.ok([...d.querySelectorAll('#app select:not([data-native-select])')].every(select=>select.hidden),route);}
+  try{for(const [route,title]of routes){w.history.replaceState(null,'','#'+route);await w.testApp.render();assert.equal(d.querySelector('h1')?.textContent,title,route);const primary=['home','pending','inventory','reservations','service-search','repair-assistant','settings','statistics','ledger','correction','reconciliation','inbound','catalog','opening'];assert.equal(d.querySelectorAll('.page-back').length,primary.includes(route)?0:1,route);assert.equal(d.querySelector('#notice').hidden,true,route+': '+d.querySelector('#notice').textContent);assert.ok([...d.querySelectorAll('#app select:not([data-native-select])')].every(select=>select.hidden),route);}
     assert.equal(network(),0);
   }finally{dom.window.close();}
 });

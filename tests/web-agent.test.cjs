@@ -26,7 +26,7 @@ async function harness(route='home',handler){
     else if(path.startsWith('/api/agent/tasks/task-1'))value=task;
     else if(path==='/api/catalog/warehouses')value=[{id:'w',name:'样例库',enabled:true}];
     else if(path==='/api/catalog/models')value=[{id:'m',name:'样例型号',enabled:true,aliases:[]}];
-    else if(path==='/api/drafts')value=[];
+    else if(path==='/api/drafts'||path==='/api/drafts?manual_only=true'||path.startsWith('/api/activity?'))value=[];
     else throw Error('Unexpected endpoint '+path);
     return new Response(JSON.stringify(value),{status:200});
   };
@@ -63,7 +63,7 @@ test('workbench keeps each task input, submits to its own mode, and filters the 
     assert.equal(form.elements.text.value,'库存未发内容');
     h.d.querySelector('[data-workbench-mode=service]').click();
     assert.equal(form.elements.text.value,'查 13800000000 历史');
-    assert.ok(h.d.querySelector('#daily-next a[href="#task-center?kind=service&status=pending"]'));
+    assert.ok(h.d.querySelector('#daily-next a[href="#task-center?status=pending"]'));
     form.requestSubmit();
     await tick();
     assert.equal(h.calls.find(call=>call.method==='POST'&&call.path==='/api/service-agent/tasks').body.text,'查 13800000000 历史');
@@ -81,7 +81,7 @@ test('candidate picker submits explicit item, field, UUID and current task versi
 });
 test('late task response cannot overwrite a page the user navigated to',async()=>{
   let resolve;const pending=new Promise(r=>resolve=r);const h=await harness('home',call=>call.path==='/api/agent/tasks/task-1'&&call.method==='GET'?pending:undefined);
-  try{h.w.location.hash='task?id=task-1';await tick();h.w.location.hash='inventory';await h.w.renderForTest();await tick();assert.equal(h.d.querySelector('h1').textContent,'库存');resolve(new Response(JSON.stringify(taskSeed())));await tick();await tick();assert.equal(h.d.querySelector('h1').textContent,'库存');}finally{h.dom.window.close();}
+  try{h.w.location.hash='task?id=task-1';await tick();h.w.location.hash='inventory';await h.w.renderForTest();await tick();assert.equal(h.d.querySelector('h1').textContent,'库存中心');resolve(new Response(JSON.stringify(taskSeed())));await tick();await tick();assert.equal(h.d.querySelector('h1').textContent,'库存中心');}finally{h.dom.window.close();}
 });
 
 test('task shows the saved user followup beside the original request and escapes it',async()=>{
@@ -150,8 +150,44 @@ test('a single incomplete draft uses the conversation form link while preview an
   }finally{h.dom.window.close();}
 });
 
+test('工作台展示最近业务和可直接打开的待办，智能任务与手工草稿分别计数',async()=>{
+  const h=await harness('home',({path})=>{
+    if(path==='/api/auth/me')return new Response(JSON.stringify({username:'样例',roles:['owner'],permissions:['inventory.read','service.read','work_fee.manage']}));
+    if(path==='/api/activity?day=2026-11-04&recent=true')return new Response(JSON.stringify([
+      {group:'sale',kind:'pickup',id:'abc',day:'2026-11-03',time:'15:05:00',actor:'经办人',summary:'样例型号',amount:5000}
+    ]));
+    if(path==='/api/tickets')return new Response(JSON.stringify({items:[{state:'new'},{state:'done'},{state:'new',voided:true}]}));
+    if(path==='/api/drafts?manual_only=true')return new Response('[{},{}]');
+    if(path==='/api/agent/tasks?pending_only=true')return new Response('[{"id":"a","state":"completed"},{"id":"b","state":"missing"}]');
+    if(path.includes('pending_only'))return new Response('{"items":[{"id":"c","state":"draft_saved"}]}');
+  });
+  try{
+    assert.equal(h.d.querySelector('.recent-entry').hash,'#sales?order=abc');
+    assert.match(h.d.querySelector('.recent-entry').textContent,/提货.*样例型号/s);
+    assert.equal(h.d.querySelector('#daily-recent .daily-head a').hash,'#task-center?day=2026-11-03');
+    assert.equal(h.d.querySelector('#daily-next [href="#tickets?status=new"] b').textContent,'1');
+    assert.equal(h.d.querySelector('#daily-next [href="#pending"] b').textContent,'2');
+    assert.equal(h.d.querySelector('#daily-next [href="#task-center?status=pending"] b').textContent,'2');
+  }finally{h.dom.window.close();}
+});
+
+test('业务中心默认显示当天，昨天的留货与提货按原单查看，智能任务独立加载',async()=>{
+  const rows=['reserve','pickup'].map(kind=>({kind,group:'sale',id:'a',day:'2026-11-03',time:'',actor:'样例',summary:'样例配件'}));
+  const h=await harness('task-center',call=>call.path==='/api/activity?day=2026-11-04'?new Response(JSON.stringify(rows)):undefined);
+  try{
+    assert.equal(h.d.querySelectorAll('.activity-row').length,0);
+    assert.deepEqual([...h.d.querySelectorAll('.center-tabs a')].map(a=>a.hash),['#task-center','#task-center?view=tasks','#pending']);
+    h.d.querySelector('button[data-day="2026-11-03"]').click();
+    assert.equal(h.w.location.hash,'#task-center?day=2026-11-03');
+    assert.deepEqual([...h.d.querySelectorAll('.activity-info b')].map(el=>el.textContent),['留货','提货']);
+    assert.equal(h.d.querySelector('.activity-row').hash,'#sales?order=a');
+    assert.equal(h.d.querySelector('[data-agent-date="2026-11-03"] small').textContent,'2笔');
+    assert.ok(!h.calls.some(c=>c.path.startsWith('/api/agent/tasks')));
+  }finally{h.dom.window.close();}
+});
+
 test('task center calendar loads full month, selects dates, changes month and removes paste button',async()=>{
-  const h=await harness('task-center');
+  const h=await harness('task-center?view=tasks');
   try{
     assert.equal(h.d.querySelector('#agent-paste'),null);
     assert.ok(h.calls.some(c=>c.path==='/api/agent/tasks?month=2026-11'));
@@ -202,31 +238,47 @@ test('owner settings save and clear require explicit confirmation and never reta
   }finally{h.dom.window.close();}
 });
 
-test('owner sidebar groups daily work and collapses low frequency settings; active group expands',async()=>{
+test('desktop groups close on navigation and highlight the active destination',async()=>{
   const owner={username:'owner',permissions:['inventory.read','inventory.inbound','inventory.outbound','inventory.opening','inventory.correct','reservation.confirm','account.manage']};
   const h=await harness('home',call=>{
     if(call.path==='/api/auth/me')return new Response(JSON.stringify(owner));
     if(call.path==='/api/agent/settings')return new Response(JSON.stringify({configured:false,readable:true,source:'environment',model:'deepseek-flash'}));
   });
   try{
-    const daily=h.d.querySelector('[data-sidebar-group=daily]');assert.ok(daily);
+    const daily=h.d.querySelector('[data-nav-group=daily]');assert.ok(daily);
     assert.deepEqual([...daily.querySelectorAll('a')].map(a=>a.getAttribute('href')),['#home','#task-center']);
-    assert.deepEqual([...h.d.querySelectorAll('[data-sidebar-group=stock] a')].map(a=>a.hash),['#inventory','#inbound','#movement?kind=inventory_outbound','#reservations']);
-    let setup=h.d.querySelector('[data-sidebar-group=setup]');assert.ok(!setup.open);
+    assert.deepEqual([...h.d.querySelectorAll('[data-nav-group=stock] a')].map(a=>a.hash),['#inventory','#inbound','#movement?kind=inventory_outbound','#reservations']);
+    let setup=h.d.querySelector('[data-nav-group=setup]');assert.ok(!setup.open);
     setup.querySelector('summary').click();await tick();assert.ok(setup.open);
     setup.querySelector('summary').click();await tick();assert.ok(!setup.open);
     h.w.location.hash='deepseek-settings';await h.w.renderForTest();await tick();
-    setup=h.d.querySelector('[data-sidebar-group=setup]');assert.ok(setup.open);
+    setup=h.d.querySelector('[data-nav-group=setup]');assert.ok(!setup.open);
+    assert.ok(setup.classList.contains('is-current'));
     assert.equal(setup.querySelector('[aria-current=page]').getAttribute('href'),'#deepseek-settings');
   }finally{h.dom.window.close();}
 });
 
-test('read-only sidebar has no empty owner group or unauthorized write links',async()=>{
+test('服务菜单按权限显示老板的客户管理和师傅的个人入口',async()=>{
+  for(const [permission,title,items] of [
+    ['work_fee.manage','客户与服务',['客户管理','售后工单','维修辅助','工费台账']],
+    ['work_fee.report','上门服务',['我的工单','维修辅助','我的工费']]
+  ]){
+    const user={username:'样例',permissions:['inventory.read','service.read','repair.answer',permission]};
+    const h=await harness('home',call=>call.path==='/api/auth/me'?new Response(JSON.stringify(user)):undefined);
+    try{
+      const menu=h.d.querySelector('[data-nav-group=service]');
+      assert.equal(menu.querySelector('summary').textContent,title);
+      assert.deepEqual([...menu.querySelectorAll('.nav-label')].map(el=>el.textContent),items);
+    }finally{h.dom.window.close();}
+  }
+});
+
+test('read-only navigation has no empty owner group or unauthorized write links',async()=>{
   const h=await harness('home',call=>call.path==='/api/auth/me'?new Response(JSON.stringify({username:'reader',permissions:['inventory.read']})):undefined);
   try{
-    assert.equal(h.d.querySelector('[data-sidebar-group=setup]'),null);
-    assert.equal(h.d.querySelector('.desktop-sidebar a[href="#movement?kind=inventory_outbound"]'),null);
-    assert.ok(h.d.querySelector('[data-sidebar-group=daily] a[href="#task-center"]'));
+    assert.equal(h.d.querySelector('[data-nav-group=setup]'),null);
+    assert.equal(h.d.querySelector('.store-nav a[href="#movement?kind=inventory_outbound"]'),null);
+    assert.ok(h.d.querySelector('[data-nav-group=daily] a[href="#task-center"]'));
   }finally{h.dom.window.close();}
 });
 
@@ -235,7 +287,7 @@ test('ordinary outbound form marks note optional and highlights outbound navigat
   try{
     assert.match(h.d.querySelector('#movement-form').textContent,/办理依据与备注（可选）/);
     assert.equal(h.d.querySelector('[name=basis_note]').required,false);
-    assert.equal(h.d.querySelector('.desktop-sidebar [aria-current=page]').getAttribute('href'),'#movement?kind=inventory_outbound');
+    assert.equal(h.d.querySelector('.store-nav [aria-current=page]').getAttribute('href'),'#movement?kind=inventory_outbound');
   }finally{h.dom.window.close();}
 });
 
@@ -319,4 +371,51 @@ test('原话与识别清单同屏，遗漏的事项不计作完成',async()=>{
   assert.match(list.textContent,/已识别 1 项/);
   assert.match(list.querySelector('li').textContent,/入库登记 · 一号库 · 样例A · 2 台（待人工确认）/);
   h.dom.window.close();
+});
+
+test('function finder lists only visible modules and filters without a request',async()=>{
+  const h=await harness('home',call=>call.path==='/api/auth/me'?new Response(JSON.stringify({
+    username:'sample',roles:['owner'],permissions:['inventory.read','work_fee.manage','service.read']
+  })):undefined);
+  try{
+    const {d,w}=h;
+    w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+    assert.ok(d.querySelector('[data-nav-group=stock] a[href="#sales"]'));
+    assert.ok(d.querySelector('#daily-shortcuts a[href="#sales"]'));
+    const count=h.calls.length;
+    d.querySelector('[data-open-finder]').click();
+    const finder=d.querySelector('#function-finder[open]');
+    assert.ok(finder);
+    assert.equal(finder.querySelector('a[href="#catalog"]'),null);
+    const input=finder.querySelector('input');
+    input.value='留货';
+    input.dispatchEvent(new w.Event('input'));
+    assert.ok(finder.querySelector('a[href="#reservations"]:not([hidden])'));
+    assert.equal(finder.querySelector('a[href="#home"]:not([hidden])'),null);
+    input.value='不存在的功能';
+    input.dispatchEvent(new w.Event('input'));
+    assert.equal(finder.querySelector('[role=status]').hidden,false);
+    assert.equal(h.calls.length,count);
+  }finally{h.w.close();}
+});
+
+test('mobile menu keeps the keyboard closed and the search shortcut focuses the field',async()=>{
+  const {w,d}=await harness();
+  try{
+    w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+    const field=d.querySelector('#agent-task-form textarea');
+    field.value='样例未提交内容';
+    w.matchMedia=()=>({matches:false});
+    w.dispatchEvent(new w.Event('resize'));
+    assert.equal(d.querySelector('#workspace').dataset.view,'mobile');
+    d.querySelector('.mobile-primary [data-open-finder]').click();
+    const dialog=d.querySelector('#function-finder');
+    assert.equal(d.activeElement,dialog.querySelector('button'));
+    dialog.querySelector('button').click();
+    d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'k',ctrlKey:true}));
+    assert.equal(d.activeElement,dialog.querySelector('input'));
+    dialog.querySelector('input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+    assert.equal(d.activeElement,dialog.querySelector('a'));
+    assert.equal(d.querySelector('#agent-task-form textarea').value,'样例未提交内容');
+  }finally{w.close();}
 });

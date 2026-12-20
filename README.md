@@ -4,7 +4,7 @@
 
 [操作手册 · 44 项](docs/guides/store-workflow-2026-12-14.html) · [安装与恢复](deploy/README.md) · [开发环境](docs/guides/backend-development.md) · [需求与架构](docs/README.md) · [已发布版本](https://github.com/XLMD1/store-service-agent/releases)
 
-**当前源码为 M7，版本号为 v1.2.0。** 本机已验证安装和维修分开建单、工费联合申报、客户关联和经营报表。安装包以 Releases 实际发布的版本为准。门店已安装的旧版本不会随源码提交自动升级。
+**当前源码版本为 v1.3.0。** 新增客户要货、预付款抵扣和客户账单，工作台与业务中心共用业务记录。安装包以 Releases 实际发布的版本为准。门店已安装的旧版本不会随源码提交自动升级。
 
 ![老板工作台，展示库存趋势、今日待办和常用操作，数据均为测试样例](docs/design/qa/m7/owner-home-1440.jpg)
 

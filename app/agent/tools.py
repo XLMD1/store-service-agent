@@ -39,7 +39,7 @@ def missing_question(plan, unresolved_objects, missing=None):
         elif action == 'inventory_adjustment':
             required = ('on_hand', 'occurred')
         elif action == 'reservation_create':
-            required = ('quantity', 'occurred', 'basis_kind')
+            required = ('quantity', 'occurred')
         else:
             required = ('quantity', 'occurred')
         fields.extend(key for key in required if plan.get(key) in (None, ''))
@@ -60,7 +60,7 @@ def missing_question(plan, unresolved_objects, missing=None):
         'occurred': '实际发生日期或时刻', 'occurred.date': '实际发生日期', 'occurred.at': '实际发生时刻',
         'occurred.t0_relation': '这笔业务发生在建账当天的起点之前还是之后',
         'occurred.boundary_note': '核实该业务发生在起点之后的依据',
-        'basis_kind': '留货依据类型（口头约定、已付订金或已付全款）', 'basis_note': '办理依据或原因',
+        'basis_note': '办理依据或原因',
         't0': '建账起点的日期和时刻', 'opening_reserved': '期初预留数量（尚未提走的留货）',
         'start': '统计开始日期', 'end': '统计结束日期',
     }

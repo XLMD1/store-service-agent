@@ -24,9 +24,10 @@ function serviceTaskPreview(task){
     ${task.intent==='supplement'?`<p>关联档案 ${esc(task.record_id)} · 第 ${esc(preview.record_version)} 版</p>`:''}
     <p class="service-source">${esc(preview.content)}</p>
     <div class="actions"><a class="button" href="#source?id=${encodeURIComponent(preview.source_id)}">查看本次来源</a>
-      ${preview.draft_id?`<a class="button" href="${serviceReviewLink(preview.source_id,preview.draft_id)}">打开归档草稿</a>`:''}</div>
-    ${task.preview_stale?'<p class="state warning">档案或草稿已有变化，请核对最新版。</p>':''}
+      ${preview.draft_id?`<a class="button" href="${serviceReviewLink(preview.source_id,preview.draft_id)}">${task.preview_stale?'重新核对归档草稿':'打开归档草稿'}</a>`:''}</div>
+    ${task.preview_stale?`<p class="state warning">${preview.draft_id?'客户或草稿已变化，请重新核对归档草稿，选择服务地址后再预览。':'档案已有变化，请核对最新版。'}</p>`:''}
     ${!task.preview_stale&&preview.operation_id&&hasPermission('service.confirm')?`<form id="service-task-confirm" class="fields section-note">
+      ${task.intent==='new'?archiveCustomerFields(preview):''}
       ${check('我已核对档案、内容和来源。')}<button class="primary">${task.intent==='new'?'确认归档':'确认补充'}</button></form>`:''}
   </section>`;
 }
@@ -113,6 +114,6 @@ async function serviceTaskPage(params){
   const confirm=$('#service-task-confirm');
   if(confirm)confirm.onsubmit=event=>{
     event.preventDefault();
-    act('confirm',{operation_id:task.preview.operation_id,confirmed:confirm.elements.confirmed.checked});
+    act('confirm',{operation_id:task.preview.operation_id,confirmed:confirm.elements.confirmed.checked,...archiveCustomerChoice(confirm)});
   };
 }

@@ -6,9 +6,10 @@ const vm=require('node:vm');
 test('背景选择即时生效并跨页面和刷新保留，未识别的值恢复默认',()=>{
   const {JSDOM}=require('jsdom');
   const scripts=['movements','app'].map(name=>fs.readFileSync(require.resolve('../app/web/'+name+'.js'),'utf8')).join('\n');
-  const render=value=>{
+  const render=(value,mock=false)=>{
     const w=new JSDOM('<div id="app"></div>',{url:'http://localhost/#inventory',runScripts:'outside-only'}).window;
     w.module={exports:{}};
+    if(mock)w.FrontendMock={};
     w.scrollTo=()=>{};
     w.matchMedia=()=>({matches:false});
     if(value)w.localStorage.setItem('store-service-page-tone',value);
@@ -18,29 +19,38 @@ test('背景选择即时生效并跨页面和刷新保留，未识别的值恢�
   const initial=render('unknown');
   try{
     const picker=initial.document.querySelector('#workspace-tone');
-    assert.ok(picker);
-    assert.equal(picker.options.length,5);
-    assert.equal(picker.value,'default');
+    const options=[...picker.querySelectorAll('input[type="radio"]')];
+    assert.deepEqual(options.map(o=>o.value),['default','blue','green','sand','lilac']);
+    assert.deepEqual(options.map(o=>o.labels[0].textContent),['青灰','雾蓝','薄荷','燕麦','藤紫']);
+    assert.equal(picker.querySelector(':checked').value,'default');
     const draft=initial.document.querySelector('#draft');
     draft.value='尚未提交';
-    picker.value='blue';
-    picker.dispatchEvent(new initial.Event('change'));
+    options[1].labels[0].click();
     assert.equal(initial.document.documentElement.dataset.pageTone,'blue');
     assert.equal(initial.document.querySelector('#draft').value,'尚未提交');
     initial.renderAnotherPage();
-    assert.equal(initial.document.querySelector('#workspace-tone').value,'blue');
+    assert.equal(initial.document.querySelector('#workspace-tone :checked').value,'blue');
     const refreshed=render(initial.localStorage.getItem('store-service-page-tone'));
     try{
       assert.equal(refreshed.document.documentElement.dataset.pageTone,'blue');
+      assert.equal(refreshed.document.querySelector('#workspace-tone :checked').value,'blue');
     }finally{refreshed.close();}
   }finally{initial.close();}
+  const demo=render('green',true);
+  try{
+    const picker=demo.document.querySelector('select#workspace-tone');
+    assert.equal(picker.value,'green');
+    picker.value='sand';
+    picker.dispatchEvent(new demo.Event('change'));
+    assert.equal(demo.document.documentElement.dataset.pageTone,'sand');
+  }finally{demo.close();}
 });
 
 test('电脑和手机切换只更新布局，不重建表单或发起请求，后续页面保留手动模式',()=>{
   let renders=0,markup='';
   const workspace={dataset:{}},desktop={setAttribute(){}},mobile={setAttribute(){}};
   const app={set innerHTML(value){markup=value;renders++;}};
-  const context=vm.createContext({module:{exports:{}},location:{hash:'#inventory'},window:{scrollTo(){},matchMedia:()=>({matches:true})},
+  const context=vm.createContext({module:{exports:{}},history:{state:null},URLSearchParams,location:{hash:'#inventory'},window:{scrollTo(){},matchMedia:()=>({matches:true})},
     document:{querySelector:selector=>({'#app':app,'#workspace':workspace,'#view-desktop':desktop,'#view-mobile':mobile,'#logout':{}}[selector]),querySelectorAll:()=>[]},
     fetch(){throw new Error('页面模式切换不应发起请求');}});
   vm.runInContext(['movements','app'].map(name=>fs.readFileSync(require.resolve('../app/web/'+name+'.js'),'utf8')).join('\n'),context);

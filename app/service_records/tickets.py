@@ -13,18 +13,22 @@ from app.agent.provider import DeepSeekPlanner, ProviderUnavailable
 from app.auth.models import User, new_id
 from app.auth.router import check_write, current_user, database
 from app.auth.service import digest, ensure_permission, identity, lock_accounts, now
-from app.service_records.archive import find_contact, find_record, save_supplement, verified_contact_fields
+from app.service_records.archive import address_key, phone_key, contact_summary, find_contact, find_record, save_supplement, verified_contact_fields
 from app.service_records.models import ServiceRecord, ServiceRecordDraft, Ticket
-from app.service_records.router import confirm_archive, preview_archive
-from app.service_records.schemas import ArchiveConfirm, ArchivePreview, DraftFields, SupplementConfirm
-from app.catalog.models import Customer
-from app.service_records.models import ServiceCustomerLink
+from app.service_records.router import save_archive, preview_archive
+from app.service_records.customers import LinkCustomer, bind_customer, check_customer_access, check_link_access, customer_matches
+from app.service_records.schemas import CustomerArchiveConfirm, ArchivePreview, DraftFields, SupplementConfirm
+from app.catalog.models import CatalogAudit, Customer
+from app.catalog.router import customer_blocker, customer_for_change, customer_revision, write_catalog
+from app.catalog.schemas import CustomerCreate
+from app.service_records.models import ServiceAgentTask, ServiceContact, ServiceCustomerLink
 from app.service_records.ocr import recognize_photo
 from app.sources.photos import read_original
 from app.sources.router import save_source, visible_source, source_in_use
+from app.work_fees.service import remaining, ticket_claims
 from app.work_fees.models import WorkerFee, WorkOrder
-from app.work_fees.router import create_job, update_report
-from app.work_fees.schemas import ReportFields, ReportUpdate, ConfirmedInput, Description, Input, JobCreate, Location, ShortText, Version, WorkFields
+from app.work_fees.router import create_job
+from app.work_fees.schemas import ReportFields, ConfirmedInput, Description, Input, JobCreate, Location, ShortText, Version, WorkFields
 
 router = APIRouter(prefix='/api/tickets')
 session = Depends(database, scope='function')
@@ -109,15 +113,92 @@ def preview_ticket_photo(source_id: UUID, request: Request, user=Depends(current
     return {'text': re.sub(r'(?<=[\u4e00-\u9fff]) +(?=[\u4e00-\u9fff])', '', text)}
 
 
-class LinkCustomer(ConfirmedInput):
-    customer_id: UUID
+@router.get('/customers/{customer_id}')
+def customer_overview(customer_id: UUID, user=Depends(current_user), db=session):
+    check_customer_access(db, user)
+    customer = db.get(Customer, str(customer_id))
+    if not customer:
+        raise HTTPException(404, 'Customer not found')
+    contacts = {c.id: {**contact_summary(c), 'tickets': []} for c in db.scalars(
+        select(ServiceContact).join(ServiceCustomerLink, ServiceCustomerLink.contact_id == ServiceContact.id)
+        .where(ServiceCustomerLink.customer_id == customer.id).order_by(ServiceContact.address, ServiceContact.id))}
+    fill_customer_tickets(db, contacts)
+    return {'id': customer.id, 'display_name': customer.display_name, 'phone': customer.phone,
+            'revision': customer_revision(customer), 'delete_blocker': customer_blocker(db, customer.id),
+            'address': customer.address, 'note': customer.note, 'contacts': list(contacts.values())}
 
 
-def check_link_access(db, user, contact_id):
-    for permission in ('work_fee.manage', 'reservation.confirm', 'service.read'):
-        ensure_permission(db, user, permission)
-    find_contact(db, contact_id)
-    return db.get(ServiceCustomerLink, str(contact_id))
+def fill_customer_tickets(db, contacts):
+    if contacts:
+        unused = set(db.scalars(select(CatalogAudit.target_id).where(
+            CatalogAudit.kind == 'customer_address', CatalogAudit.target_id.in_(contacts))))
+        unused.difference_update(db.scalars(select(ServiceRecord.contact_id).where(ServiceRecord.contact_id.in_(contacts))))
+        for cid in unused:
+            contacts[cid]['removable'] = True
+        rows = (select(Ticket, ServiceRecord).join(ServiceRecord, Ticket.record_id == ServiceRecord.id)
+                .where(ServiceRecord.contact_id.in_(contacts), ServiceRecord.voided.is_(False))
+                .order_by(Ticket.created_at.desc(), Ticket.id))
+        for t, r in db.execute(rows):
+            contacts[r.contact_id]['tickets'].append({
+                'id': t.id, 'kind': t.kind, 'state': t.state, 'device': t.device,
+                'created': t.created_at.astimezone(zone).date(),
+                'fields': {k: r.fields.get(k) for k in ('model', 'problem')}})
+
+
+class AddressChange(ConfirmedInput):
+    revision: str = Field(pattern=r'^[a-f0-9]{64}$')
+
+
+class NewAddress(AddressChange):
+    name: ShortText
+    phone: ShortText | None = None
+    address: Location
+
+
+@router.post('/customers/{customer_id}/addresses', dependencies=[Depends(check_write)])
+def add_address(customer_id: UUID, payload: NewAddress, user=Depends(current_user), db=session):
+    customer = customer_for_change(db, user, customer_id, payload.revision)
+    check_customer_access(db, user)
+    phone = phone_key(payload.phone)
+    if payload.phone and not phone:
+        raise HTTPException(422, 'Invalid contact phone')
+    key = address_key(payload.address)
+    existing = db.scalar(select(ServiceContact).join(ServiceCustomerLink)
+        .where(ServiceCustomerLink.customer_id == customer.id, ServiceContact.address_key == key,
+               ServiceContact.phone_key == phone, ServiceContact.name == payload.name))
+    if existing:
+        return contact_summary(existing)
+    contact = ServiceContact(name=payload.name, phone=payload.phone, phone_key=phone,
+                             address=payload.address, address_key=key)
+    db.add(contact)
+    db.flush()
+    db.add(ServiceCustomerLink(customer_id=customer.id, contact_id=contact.id, actor_id=user.id))
+    db.add(CatalogAudit(actor_id=user.id, target_id=contact.id, kind='customer_address',
+                        changes={'customer_id': customer.id}))
+    return contact_summary(contact)
+
+
+@router.delete('/customers/{customer_id}/addresses/{contact_id}', dependencies=[Depends(check_write)])
+def remove_address(customer_id: UUID, contact_id: UUID, payload: AddressChange, user=Depends(current_user), db=session):
+    customer = customer_for_change(db, user, customer_id, payload.revision)
+    link = check_link_access(db, user, contact_id)
+    cid = str(contact_id)
+    if not link or link.customer_id != customer.id:
+        raise HTTPException(404, 'Address not found')
+    if (not db.scalar(select(CatalogAudit.id).where(CatalogAudit.target_id == cid,
+                                                   CatalogAudit.kind == 'customer_address'))
+            or db.scalar(select(ServiceRecord.id).where(ServiceRecord.contact_id == cid))
+            or db.scalar(select(ServiceAgentTask.id).where(ServiceAgentTask.contact_id == cid))
+            or db.scalar(select(ServiceRecordDraft.id).where(
+                ServiceRecordDraft.archive_preview['contact_id'].astext == cid))):
+        raise HTTPException(409, 'Address in use')
+    db.delete(link)
+    db.flush()
+    db.delete(db.get(ServiceContact, cid))
+    db.add(CatalogAudit(actor_id=user.id, target_id=cid, kind='address_removed',
+                        changes={'customer_id': customer.id}))
+    db.flush()
+    return {'deleted': True}
 
 
 @router.get('/contacts/{contact_id}/customer')
@@ -126,25 +207,81 @@ def linked_customer(contact_id: UUID, user=Depends(current_user), db=session):
     return {'customer_id': link.customer_id if link else None}
 
 
+@router.get('/contacts/{contact_id}/overview')
+def contact_overview(contact_id: UUID, user=Depends(current_user), db=session):
+    check_customer_access(db, user)
+    contact = find_contact(db, contact_id)
+    link = db.get(ServiceCustomerLink, contact.id)
+    if link:
+        return {'customer_id': link.customer_id}
+    address = {**contact_summary(contact), 'tickets': []}
+    fill_customer_tickets(db, {contact.id: address})
+    return {'customer_id': None, 'contact': address}
+
+
 @router.post('/contacts/{contact_id}/customer', dependencies=[Depends(check_write)])
 def link_customer(contact_id: UUID, payload: LinkCustomer, user=Depends(current_user), db=session):
     lock_accounts(db)
-    link = check_link_access(db, user, contact_id)
-    target = str(payload.customer_id)
-    if link and link.customer_id != target:
+    return bind_customer(db, user, contact_id, payload)
+
+
+@router.post('/contacts/{contact_id}/customer/new', dependencies=[Depends(check_write)])
+def register_contact(contact_id: UUID, payload: CustomerCreate, user=Depends(current_user), db=session):
+    lock_accounts(db)
+    if check_link_access(db, user, contact_id):
         raise HTTPException(409, 'Address already linked')
-    if not link:
-        if not db.get(Customer, target):
-            raise HTTPException(404, 'Customer not found')
-        db.add(ServiceCustomerLink(contact_id=str(contact_id), customer_id=target, actor_id=user.id))
-        db.flush()
-    return {'customer_id': target}
+    customer = write_catalog(db, user, 'customer', Customer, payload)
+    bind_customer(db, user, contact_id, LinkCustomer(customer_id=customer['id'], confirmed=True))
+    return customer
+
+
+class HistoryContact(Input):
+    id: UUID
+    name: str | None
+    phone: str
+    address: str | None
+
+
+class CustomerFromHistory(Input):
+    customer: CustomerCreate
+    contacts: list[HistoryContact] = Field(min_length=1)
+
+
+@router.post('/customers/from-history', dependencies=[Depends(check_write)])
+def create_from_history(payload: CustomerFromHistory, user=Depends(current_user), db=session):
+    lock_accounts(db)
+    check_customer_access(db, user)
+    phone = phone_key(payload.customer.phone)
+    for item in payload.contacts:
+        contact = find_contact(db, item.id)
+        if (not phone or phone_key(contact.phone) != phone or contact_summary(contact) != item.model_dump(mode='json')
+                or db.get(ServiceCustomerLink, contact.id)):
+            raise HTTPException(409, 'Service history changed')
+    customer = write_catalog(db, user, 'customer', Customer, payload.customer)
+    link = LinkCustomer(customer_id=customer['id'], confirmed=True)
+    for item in payload.contacts:
+        bind_customer(db, user, item.id, link)
+    return customer
+
+
+class CustomerSearch(Input):
+    customer_name: ShortText | None = None
+    phone: ShortText | None = None
+    address: Location | None = None
+
+
+@router.post('/customer-matches', dependencies=[Depends(check_write)])
+def match_intake_customer(payload: CustomerSearch, user=Depends(current_user), db=session):
+    check_customer_access(db, user)
+    return customer_matches(db, payload.customer_name, payload.phone, payload.address)
 
 
 class Intake(ConfirmedInput):
     kind: Literal['installation', 'repair'] = 'repair'
     request_id: UUID
     contact_id: UUID | None = None
+    link_customer: LinkCustomer | None = None
+    new_customer_review: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
     create_new: bool = Field(default=False, strict=True)
     customer_name: ShortText | None = None
     address: Location | None = None
@@ -185,6 +322,14 @@ def intake(payload: Intake, user=Depends(current_user), db=session):
     ensure_permission(db, user, 'service.confirm')
     key = str(payload.request_id)
     excluded = {'kind'} if payload.kind == 'repair' else set()
+    if payload.new_customer_review is None:
+        excluded.add('new_customer_review')
+    elif payload.link_customer:
+        raise HTTPException(422, 'Choose one customer action')
+    if not payload.link_customer:
+        excluded.add('link_customer')
+    else:
+        check_customer_access(db, user)
     if not payload.photo_source_id:
         excluded.add('photo_source_id')
     elif payload.original:
@@ -205,6 +350,12 @@ def intake(payload: Intake, user=Depends(current_user), db=session):
         if (fields.customer_name, fields.phone, fields.address) != (c.name, c.phone, c.address):
             raise HTTPException(409, 'Selected address changed')
     verified_contact_fields(fields.model_dump())
+    if payload.new_customer_review:
+        check_customer_access(db, user)
+        if customer_matches(db, fields.customer_name, fields.phone, fields.address)['review'] != payload.new_customer_review:
+            raise HTTPException(409, 'Customer matches changed')
+        if payload.contact_id and db.get(ServiceCustomerLink, str(payload.contact_id)):
+            raise HTTPException(409, 'Address already linked')
     if payload.photo_source_id:
         source = ticket_photo(db, user, payload.photo_source_id, lock=True)
     else:
@@ -218,8 +369,10 @@ def intake(payload: Intake, user=Depends(current_user), db=session):
         source.extracted_draft_ids = [draft.id]
     preview = preview_archive(draft.id, ArchivePreview(version=draft.version, contact_id=payload.contact_id,
                               create_new=payload.create_new), source, user, db)
-    receipt = confirm_archive(draft.id, ArchiveConfirm(operation_id=preview['operation_id'], confirmed=True),
-                              source, user, db)
+    decision = CustomerArchiveConfirm(operation_id=preview['operation_id'], confirmed=True,
+                                      create_customer=bool(payload.new_customer_review))
+    receipt = save_archive(draft, decision, source, user, db,
+                           str(payload.link_customer.customer_id) if payload.link_customer else None)
     ticket = Ticket(record_id=receipt['id'], actor_id=user.id, request_id=key, fingerprint=fingerprint,
                     kind=payload.kind, device=payload.device, due=payload.due, state='new', events=[])
     db.add(ticket)
@@ -242,6 +395,8 @@ def from_archive(record_id: UUID, payload: ArchivedIntake, user=Depends(current_
         raise HTTPException(409, 'Review latest record')
     ticket = db.scalar(select(Ticket).where(Ticket.record_id == record.id))
     if not ticket:
+        if not db.get(ServiceCustomerLink, record.contact_id):
+            raise HTTPException(409, 'Link the historical service address first')
         verified_contact_fields(record.fields)
         ticket = Ticket(record_id=record.id, actor_id=user.id, request_id=new_id(),
                         fingerprint=digest(payload.model_dump_json()), kind=payload.kind, state='new', events=[])
@@ -250,6 +405,24 @@ def from_archive(record_id: UUID, payload: ArchivedIntake, user=Depends(current_
     elif ticket.kind != payload.kind:
         raise HTTPException(409, 'Ticket already exists')
     return {'id': ticket.id}
+
+
+def calendar_visits(ticket, names):
+    visits = []
+    current = None
+    for event in ticket.events:
+        action = event['action']
+        if action == 'scheduled':
+            if current and current['state'] == 'scheduled':
+                current['state'] = 'rescheduled'
+            workers = names.get(event['work_id'])
+            current = None
+            if workers:
+                current = dict(day=event['day'], workers=workers, state='scheduled', note=None)
+                visits.append(current)
+        elif current and action in ('working', 'parts', 'progress', 'result', 'done'):
+            current.update(state=action, note=event['note'])
+    return visits
 
 
 @router.get('')
@@ -261,16 +434,19 @@ def listing(user=Depends(current_user), db=session):
                                                      WorkerFee.worker_id == user.id).exists())
     today = now().astimezone(zone).date()
     names = {}
-    if owner:
-        for work, name in db.execute(select(WorkerFee.work_id, User.username).join(User, User.id == WorkerFee.worker_id)
-                                     .join(Ticket, Ticket.current_work == WorkerFee.work_id)):
-            names.setdefault(work, []).append(name)
+    assignments = (select(WorkerFee.work_id, User.username).join(User, User.id == WorkerFee.worker_id)
+                   .join(WorkOrder, WorkOrder.id == WorkerFee.work_id)
+                   .join(Ticket, Ticket.record_id == WorkOrder.service_record_id))
+    if not owner:
+        assignments = assignments.where(WorkerFee.worker_id == user.id)
+    for work, name in db.execute(assignments):
+        names.setdefault(work, []).append(name)
     items = []
     for t, r in db.execute(query.order_by(Ticket.created_at.desc(), Ticket.id)):
         items.append(dict(id=t.id, kind=t.kind, record_id=r.id, contact_id=r.contact_id, device=t.device, state=t.state,
                           created=t.created_at.astimezone(zone).date(), due=t.due, callback=t.callback if owner else None,
-                          visits=sum(e['action']=='scheduled' for e in t.events),
-                          workers=names.get(t.current_work, []), voided=r.voided, version=len(t.events)+1, fields={k:r.fields.get(k) for k in
+                          visits=sum(e['action']=='scheduled' for e in t.events), calendar_visits=calendar_visits(t, names),
+                          workers=names.get(t.current_work, []) if owner else [], voided=r.voided, version=len(t.events)+1, fields={k:r.fields.get(k) for k in
                           ('customer_name','address','phone','problem','model','error_code')}))
     return {'today': today, 'items': items}
 
@@ -291,9 +467,11 @@ def detail(ticket_id: UUID, user=Depends(current_user), db=session):
     if not owner:
         query = query.where(WorkerFee.worker_id == user.id)
     fees = [dict(id=f.id, current=w.id == ticket.current_work, worker=name, day=w.scheduled_on, state=f.state, location=w.location,
-                 amount=f.confirmed_cents, result=(f.report or {}).get('result'))
+                 claimed=f.claimed_cents, amount=remaining(f) if f.state=='payable' else f.confirmed_cents, result=(f.report or {}).get('result'))
             for f,w,name in db.execute(query.order_by(WorkOrder.scheduled_on.desc()))]
-    return {'fees':fees, 'events':[{k:e[k] for k in ('action','note','at','name','day')}
+    groups = ticket_claims(db, ticket.record_id, None if owner else user.id)
+    claims = [row | groups.get(row['id'], {}) for row in fees if not groups.get(row['id'], {}).get('blocked')]
+    return {'fees':fees, 'claims':claims, 'events':[{k:e[k] for k in ('action','note','at','name','day')}
             for e in ticket.events if owner or e['action']!='callback'], 'version':len(ticket.events)+1}
 
 
@@ -304,7 +482,7 @@ def change(ticket_id: UUID, payload: Change, user=Depends(current_user), db=sess
     ticket = db.get(Ticket, str(ticket_id), with_for_update=True)
     authorized(db,ticket,user,owner)
     action = payload.action
-    if not owner and action not in ('working','parts','result'):
+    if not owner and action not in ('working','parts','result','progress'):
         raise HTTPException(403, 'Owner required')
     fingerprint = digest(payload.model_dump_json(exclude={'report'} if not payload.report else set()))
     for event in ticket.events:
@@ -313,8 +491,8 @@ def change(ticket_id: UUID, payload: Change, user=Depends(current_user), db=sess
                 raise HTTPException(409, 'Request changed')
             return {'id':ticket.id}
     record = find_record(db,ticket.record_id,for_update=True)
-    allowed = {'new':{'scheduled'}, 'scheduled':{'working','parts','result','done','scheduled'},
-               'working':{'parts','result','done','scheduled'}, 'parts':{'working','result','scheduled','done'},
+    allowed = {'new':{'scheduled'}, 'scheduled':{'working','parts','progress','result','done','scheduled'},
+               'working':{'parts','progress','result','done','scheduled'}, 'parts':{'working','parts','progress','result','scheduled','done'},
                'done':{'callback'}}
     if record.voided or len(ticket.events)+1!=payload.version or action not in allowed[ticket.state] | {'device'}:
         raise HTTPException(409, 'Review the latest ticket')
@@ -326,12 +504,7 @@ def change(ticket_id: UUID, payload: Change, user=Depends(current_user), db=sess
         ensure_permission(db, user, 'work_fee.report')
         if action != 'result' or payload.report.result != payload.note:
             raise HTTPException(422, 'Feedback must match the report')
-        fee = db.scalar(select(WorkerFee).where(WorkerFee.work_id == ticket.current_work,
-                                                WorkerFee.worker_id == user.id).with_for_update())
-        if not fee or fee.state != 'assigned':
-            raise HTTPException(409, 'Review current fee')
-        update_report(UUID(fee.id), ReportUpdate(operation_id=payload.request_id, version=fee.version,
-                                                 report=payload.report), user, db)
+        raise HTTPException(409, '请在老板确认完工后申报本单工费。')
     if action == 'device':
         if not payload.note or len(payload.note) > 100:
             raise HTTPException(422, 'Device label required')
@@ -345,7 +518,7 @@ def change(ticket_id: UUID, payload: Change, user=Depends(current_user), db=sess
                                         service_record_id=ticket.record_id))
         ticket.current_work=create_job(job,user,db)['work']['id']
         ticket.due=payload.day
-    elif action in ('parts','result','done','callback') and not payload.note:
+    elif action in ('progress','result','done','callback') and not payload.note:
         raise HTTPException(422, 'Result required')
     if action=='done':
         ensure_permission(db,user,'service.confirm')
@@ -357,11 +530,11 @@ def change(ticket_id: UUID, payload: Change, user=Depends(current_user), db=sess
         ticket.callback=payload.day
     if action in ('working','parts'):
         ticket.due=None
-    if action not in ('result','callback','device'):
-        ticket.state=action
-    elif action=='result' and ticket.state=='scheduled':
+    if action in ('progress','result'):
         ticket.state='working'
         ticket.due=None
+    elif action not in ('callback','device'):
+        ticket.state=action
     ticket.events=[*ticket.events,dict(action=action, work_id=ticket.current_work, note=payload.note, actor=user.id, name=user.username,
         key=str(payload.request_id), digest=fingerprint, at=now().isoformat(), day=payload.day.isoformat() if payload.day else None)]
     return {'id':ticket.id}

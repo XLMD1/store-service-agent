@@ -14,7 +14,7 @@ from app.inventory.service import balance_result, find_account, stock_event_cont
 from app.inventory.movements import MOVEMENT_KINDS, apply_movement, movement_preview
 from app.inventory.corrections import CORRECTION_KINDS, apply_correction, correction_preview
 from app.operations.models import Draft, Operation
-from app.operations.schemas import InboundParameters, OpeningParameters, ReserveParameters, ReservationActionParameters, AdjustmentParameters, CorrectionParameters
+from app.operations.schemas import InboundParameters, OutboundParameters, OpeningParameters, ReserveParameters, ReservationActionParameters, AdjustmentParameters, CorrectionParameters
 
 
 PERMISSIONS = {'inventory_opening': 'inventory.opening', 'inventory_inbound': 'inventory.inbound',
@@ -24,11 +24,15 @@ PERMISSIONS = {'inventory_opening': 'inventory.opening', 'inventory_inbound': 'i
 
 def normalize_parameters(kind, parameters):
     schema = {'inventory_opening': OpeningParameters, 'inventory_inbound': InboundParameters,
-        'inventory_outbound': InboundParameters, 'reservation_create': ReserveParameters,
+        'inventory_outbound': OutboundParameters, 'reservation_create': ReserveParameters,
         'reservation_cancel': ReservationActionParameters, 'reservation_pickup': ReservationActionParameters,
         'inventory_adjustment': AdjustmentParameters, 'inventory_correction': CorrectionParameters}[kind]
     try:
-        return schema.model_validate(parameters).model_dump(mode='json')
+        normalized = schema.model_validate(parameters).model_dump(mode='json')
+        # Keep confirmation digests compatible with older drafts without a customer.
+        if kind == 'inventory_outbound' and normalized['customer_id'] is None:
+            normalized.pop('customer_id')
+        return normalized
     except ValidationError:
         raise HTTPException(422, 'Invalid business parameters') from None
 
@@ -76,14 +80,14 @@ def draft_result(db, row):
             'preview': row.preview, 'state': row.state, 'operation_id': operation.id if operation else None}
 
 
-def prepare_draft(db, user, parameters, row=None, *, kind='inventory_opening'):
+def prepare_draft(db, user, parameters, row=None, *, kind='inventory_opening', order_id=None):
     kind = row.kind if row else kind
     ensure_permission(db, user, PERMISSIONS[kind])
     params = normalize_parameters(kind, parameters)
     if kind in CORRECTION_KINDS:
         missing, preview, versions = correction_preview(db, kind, params)
     elif kind in MOVEMENT_KINDS:
-        missing, preview, versions = movement_preview(db, kind, params)
+        missing, preview, versions = movement_preview(db, kind, params, order_id=order_id)
     else:
         preview_function = opening_preview if kind == 'inventory_opening' else inbound_preview
         missing, preview, versions = preview_function(db, params)
@@ -104,7 +108,7 @@ def prepare_draft(db, user, parameters, row=None, *, kind='inventory_opening'):
     return draft_result(db, row)
 
 
-def confirm_operation(db, user, operation_id, payload):
+def confirm_operation(db, user, operation_id, payload, *, order_id=None):
     op = db.scalar(select(Operation).where(Operation.id == str(operation_id)).with_for_update())
     if not op:
         raise HTTPException(404, 'Operation not found')
@@ -124,7 +128,7 @@ def confirm_operation(db, user, operation_id, payload):
     if draft.kind == 'inventory_inbound':
         return apply_inbound(db, user, op, draft, params)
     if draft.kind in MOVEMENT_KINDS:
-        return apply_movement(db, user, op, draft, params)
+        return apply_movement(db, user, op, draft, params, order_id=order_id)
     missing, preview, versions = opening_preview(db, params, locking=True)
     if missing or versions != op.target_versions:
         raise HTTPException(409, 'Target changed; refresh the draft and confirm again')

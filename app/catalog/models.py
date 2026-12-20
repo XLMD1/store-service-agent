@@ -30,6 +30,7 @@ class Customer(Base):
     display_name: Mapped[str] = mapped_column(String(100))
     phone: Mapped[str | None] = mapped_column(String(64))
     address: Mapped[str | None] = mapped_column(String(500))
+    note: Mapped[str | None] = mapped_column(String(200))
 
 
 class CatalogAudit(Base):

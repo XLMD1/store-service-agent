@@ -1,4 +1,5 @@
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -17,7 +18,16 @@ Location = Annotated[str, Field(min_length=1, max_length=500), AfterValidator(cl
 Description = Annotated[str, Field(min_length=1, max_length=2000), AfterValidator(clean_text)]
 Cents = Annotated[int, Field(ge=0, le=100_000_000, strict=True)]
 Version = Annotated[int, Field(ge=1, strict=True)]
-FeeState = Literal['assigned', 'review', 'payable', 'deducted', 'paid']
+FeeState = Literal['assigned', 'review', 'payable', 'deducted', 'paid', 'mixed', 'free', 'returned', 'cancelled']
+
+
+def actual_day(value):
+    if value > datetime.now(ZoneInfo('Asia/Shanghai')).date():
+        raise ValueError('Actual date cannot be in the future')
+    return value
+
+
+ActualDay = Annotated[date, AfterValidator(actual_day)]
 
 
 class Input(BaseModel):
@@ -51,7 +61,7 @@ class FeeItem(Input):
 
 
 class ReportFields(Input):
-    worked_on: date
+    worked_on: ActualDay
     result: Description
     items: list[FeeItem] = Field(min_length=1, max_length=20)
     reported_deduction_cents: Cents | None = None
@@ -62,6 +72,8 @@ class ReportFields(Input):
 
     @model_validator(mode='after')
     def bounded_total(self):
+        if (self.reported_deduction_cents or 0) > self.total:
+            raise ValueError('Reported deduction exceeds claim')
         if self.total > 100_000_000:
             raise ValueError('Fee total exceeds limit')
         return self
@@ -81,6 +93,7 @@ class JobCreate(ConfirmedInput):
 
 
 class WorkReport(Input):
+    repeat_reason: Description | None = None
     request_id: UUID
     work: WorkFields
     report: ReportFields
@@ -104,7 +117,10 @@ class Approve(Input):
 
 class Settle(Input):
     action: Literal['paid', 'deducted']
-    occurred_on: date
+    occurred_on: ActualDay
+    amount_cents: Cents | None = None
+    deduction_review: Description | None = None
+    collection_id: UUID | None = None
     note: Description
     collected_cents: Cents | None = None
     returned_cents: Cents | None = None
@@ -119,7 +135,7 @@ class Settle(Input):
 
 
 class Reopen(Input):
-    action: Literal['reopen']
+    action: Literal['reopen', 'return', 'cancel']
     reason: Description
 
 

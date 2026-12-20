@@ -46,5 +46,17 @@ class ModelUpdate(Confirmed):
 
 class CustomerCreate(Confirmed):
     display_name: Name
+    note: str | None = Field(default=None, max_length=200)
     phone: str | None = Field(default=None, max_length=64)
     address: str | None = Field(default=None, max_length=500)
+
+
+class CustomerChange(Confirmed):
+    revision: str = Field(pattern=r'^[a-f0-9]{64}$')
+
+
+class CustomerEdit(CustomerChange):
+    display_name: Name
+    note: str | None = Field(default=None, max_length=200)
+    phone: str | None = Field(max_length=64)
+    address: str | None = Field(max_length=500)

@@ -2,6 +2,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
+from pydantic import Field
+from app.operations.schemas import AdjustmentParameters
+from app.auth.service import ensure_permission, now
 
 from app.agent.models import AgentTaskItem
 from app.auth.router import check_write, current_user, database
@@ -88,3 +91,42 @@ def operation_result(operation_id: UUID, user=Depends(current_user), db=Depends(
     draft = db.get(Draft, row.draft_id)
     check_actor(db, user, row.actor_id, draft.kind)
     return {'id': row.id, 'state': row.state, 'result': row.result}
+
+
+class CountItem(AdjustmentParameters):
+    account_version: int = Field(strict=True, ge=1)
+
+
+class CountConfirmation(Confirmation):
+    operation_id: UUID
+
+
+@router.post('/stock-count/preview', dependencies=[Depends(check_write)])
+def preview_count(items: list[CountItem], user=Depends(current_user), db=Depends(database, scope='function')):
+    ensure_permission(db, user, 'inventory.correct')
+    if not items or len({row.warehouse_id for row in items}) != 1 or len({row.model_id for row in items}) != len(items):
+        raise HTTPException(422, '请在同一库房逐个型号盘点，不要重复')
+    stamp = now().isoformat()
+    drafts = []
+    for row in sorted(items, key=lambda item: str(item.model_id)):
+        params = row.model_dump(mode='json', exclude={'account_version'})
+        params['occurred'] = {'precision': 'datetime', 'at': stamp}
+        draft = prepare_draft(db, user, params, kind='inventory_adjustment')
+        if not draft['preview'] or draft['target_versions']['account'] != row.account_version:
+            raise HTTPException(409, '库存已变化或资料不完整，请重新盘点')
+        drafts.append(draft)
+    return drafts
+
+
+@router.post('/stock-count/confirm', dependencies=[Depends(check_write)])
+def confirm_count(items: list[CountConfirmation], user=Depends(current_user), db=Depends(database, scope='function')):
+    ensure_permission(db, user, 'inventory.correct')
+    if not items or len({row.operation_id for row in items}) != len(items):
+        raise HTTPException(422, '请选择有效的盘点记录')
+    receipts = []
+    for row in sorted(items, key=lambda item: str(item.operation_id)):
+        draft = db.get(Draft, str(row.draft_id))
+        if not draft or draft.kind != 'inventory_adjustment':
+            raise HTTPException(422, '只能确认盘点调整')
+        receipts.append(confirm_operation(db, user, row.operation_id, row))
+    return receipts
