@@ -65,6 +65,11 @@ def checksum(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def check_backup_name(name):
+    if name != "database.dump" and not re.fullmatch(r"originals/[a-f0-9-]{36}\.original", name):
+        raise ValueError("备份含有无法识别的文件")
+
+
 def create_backup(config, destination):
     args, env = db_args(config)
     originals = Path(config["source_files_dir"])
@@ -76,6 +81,8 @@ def create_backup(config, destination):
         run(PG / "pg_restore.exe", "-l", dump, stdout=subprocess.DEVNULL)
         files = {"database.dump": dump}
         files.update({"originals/" + p.name: p for p in originals.glob("*.original")})
+        for name in files:
+            check_backup_name(name)
         manifest = {name: checksum(path) for name, path in files.items()}
         temp = destination.with_name(destination.name + "." + uuid4().hex + ".tmp")
         try:
@@ -84,8 +91,12 @@ def create_backup(config, destination):
                     archive.write(path, name)
                 archive.writestr("manifest.json", json.dumps({"format": 1, "files": manifest}))
             with ZipFile(temp) as archive:
-                if archive.testzip() is not None:
-                    raise ValueError("备份校验失败")
+                for name, expected in manifest.items():
+                    with archive.open(name) as stream:
+                        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+                            raise ValueError("备份校验失败")
+                if json.loads(archive.read("manifest.json")) != {"format": 1, "files": manifest}:
+                    raise ValueError("备份清单校验失败")
             temp.rename(destination)
         finally:
             temp.unlink(missing_ok=True)
@@ -100,8 +111,7 @@ def restore(config, source):
                 sorted(archive.namelist()) != sorted([*files, "manifest.json"])):
             raise ValueError("备份清单不完整")
         for name, expected in files.items():
-            if name != "database.dump" and not re.fullmatch(r"originals/[a-f0-9-]{36}\.original", name):
-                raise ValueError("备份含有无法识别的文件")
+            check_backup_name(name)
             path = Path(scratch) / name
             path.parent.mkdir(exist_ok=True)
             with archive.open(name) as src, path.open("xb") as dst:

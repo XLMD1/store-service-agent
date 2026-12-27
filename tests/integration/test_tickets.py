@@ -264,6 +264,10 @@ def test_ticket_flow(application):
         assert len(owner.get(ticket).json()['fees']) == 2
         assert owner.get(URL).json()['items'][0]['visits'] == 1
         assert len(worker.get(ticket).json()['fees']) == 1
+        source_id = owner.get(ticket).json()['source_id']
+        assert owner.get('/api/sources/'+source_id).json()['text'] == (body.get('original') or body['problem'])
+        assert worker.get(ticket).json()['source_id'] is None
+        assert worker.get('/api/sources/'+source_id).status_code == 404
 
         def act(client, version, action, **extra):
             return send(client, change, request_id=str(uuid4()), confirmed=True, note='样例结果',
@@ -407,12 +411,22 @@ def test_archive_order_reuses_record(application):
         path, _ = draft_path(owner, address='样例花园', problem='报修')
         archive(owner, path)
         record = owner.get(path).json()['archive']['id']
+        combined = URL+'?include_history=true'
+        entry, = owner.get(combined).json()['history']
+        assert entry['record_id'] == record
+        path = '/api/service-records/contacts/'+entry['contact_id']+'?record_id='
+        assert owner.get(path+record).json()['items'][0]['id'] == record
+        assert owner.get(path+str(uuid4())).json()['items'] == []
+        with TestClient(application) as worker:
+            technician(owner,worker,'demo-archive')
+            assert worker.get(combined).json()['history'] == []
         endpoint = URL+'/archive/'+record
         body = dict(confirmed=True, version=1, kind='repair')
         result = send(owner, endpoint, **body)
         assert result.status_code == 200
         assert send(owner, endpoint, **body).json() == result.json()
         assert len(owner.get(URL).json()['items']) == 1
+        assert owner.get(combined).json()['history'] == []
 
 
 def test_ticket_photo_and_explicit_customer_link(application):
@@ -432,6 +446,7 @@ def test_ticket_photo_and_explicit_customer_link(application):
         assert first.status_code == 200, first.text
         assert send(owner, URL, **body).json() == first.json()
         assert send(owner, URL, **(body | {'request_id':str(uuid4())})).status_code == 409
+        assert owner.get(URL+'/'+first.json()['id']).json()['source_id'] == source
         contact = owner.get(URL).json()['items'][0]['contact_id']
         path = URL + '/contacts/' + contact + '/customer'
         assert owner.get(path).json()['customer_id']

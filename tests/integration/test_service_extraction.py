@@ -129,3 +129,10 @@ def test_concurrent_photo_extraction_keeps_one_result_and_preserves_manual_draft
         assert {draft['id'] for draft in drafts} == {manual.json()['id'], *ids}
         saved_manual = first.get(path + '/' + manual.json()['id']).json()
         assert saved_manual == manual.json()
+
+
+def test_historical_installation_labels():
+    from app.service_records.extraction import extract_fields
+    entry, = extract_fields('地址：样例花园\n工作内容：安装热水器\n服务日期：2025-11-26')
+    assert entry.problem == '安装热水器'
+    assert entry.repair_date == '2025-11-26'

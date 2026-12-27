@@ -175,3 +175,48 @@ def test_archive_access_respects_confirmation_and_original_source_permissions(ap
         timeline = tech.get(f"/api/service-records/contacts/{saved['contact_id']}").json()['items']
         assert timeline[0]['source_id'] is None
         assert tech.get('/api/sources/' + source).status_code == 404
+
+
+def test_import_kinds_share_customer_and_require_fresh_review(application):
+    with TestClient(application) as owner:
+        login(owner)
+        url = '/api/catalog/customer-directory'
+        fields = dict(customer_name='样例客户', address='样例小区', phone='13800001234', problem='样例服务')
+        path, source = draft_path(owner, **fields)
+
+        def imports(view):
+            return [row['id'] for row in owner.get('/api/sources?view=' + view).json()['items']]
+
+        def check(kind, **choice):
+            return owner.post(path+'/archive-preview', headers=csrf(owner),
+                              json=dict(version=1, work_kind=kind, **choice)).json()
+
+        assert imports('pending') == [source]
+        old = check('repair', create_new=True)
+        info = check('installation', create_new=True)
+        assert confirm(owner, path, old['operation_id']).status_code == 409
+        first = confirm(owner, path, info['operation_id'], create_customer=True).json()
+        assert first['work_kind'] == 'installation'
+        assert confirm(owner, path, info['operation_id'], create_customer=True).json() == first
+        assert imports('pending') == [] and imports('archived') == [source]
+        customer, = owner.get(url).json()
+        assert customer['ticket_kinds'] == ['installation']
+        path, _ = draft_path(owner, **fields)
+        info = check('repair', create_new=True)
+        assert info['exact_ids'] == [customer['id']]
+        assert confirm(owner, path, info['operation_id'], create_customer=True).status_code == 409
+        info = check('repair', contact_id=first['contact_id'])
+        assert confirm(owner, path, info['operation_id']).is_success
+        path, _ = draft_path(owner, **fields)
+        info = check('other', contact_id=first['contact_id'])
+        assert confirm(owner, path, info['operation_id']).is_success
+        customer, = owner.get(url).json()
+        assert customer['ticket_kinds'] == ['installation', 'other', 'repair']
+        assert len(customer['contacts']) == 1
+        rows = owner.post('/api/service-records/directory', headers=csrf(owner), json={'kind':'other'}).json()
+        assert rows['items'][0]['ticket_kinds'] == customer['ticket_kinds']
+        listing = owner.get('/api/tickets?include_history=true').json()
+        assert not listing['items'] and len(listing['history']) == 3
+        assert owner.post('/api/tickets', headers=csrf(owner), json=dict(request_id=str(uuid4()),
+                          confirmed=True, create_new=True, address='样例乙', problem='测试')).is_success
+        assert len(imports('all')) == 3 and len(imports('tickets')) == 1

@@ -48,7 +48,7 @@ def missing_question(plan, unresolved_objects, missing=None):
             key = 'at' if occurred['precision'] == 'datetime' else 'date'
             if not occurred.get(key):
                 fields.append('occurred.' + key)
-        if action in ('inventory_opening', 'reservation_pickup', 'reservation_cancel',
+        if action in ('reservation_pickup', 'reservation_cancel',
                       'inventory_adjustment', 'inventory_correction') and not plan.get('basis_note', '').strip():
             fields.append('basis_note')
     labels = {
@@ -92,7 +92,7 @@ def execute(db, user, item):
     def target(cls, field, required=True):
         if chosen.get(field):
             row = db.get(cls, chosen[field])
-            if not row or getattr(row, 'enabled', True) is False:
+            if not row or getattr(row, 'archived', False) or getattr(row, 'enabled', True) is False:
                 raise HTTPException(409, 'Selected object is no longer available')
             return row
         value = p.get(field, '').strip()
@@ -103,8 +103,7 @@ def execute(db, user, item):
                 missing_objects.append(field)
             return None
         query = select(cls)
-        if cls is not Customer:
-            query = query.where(cls.enabled)
+        query = query.where(Customer.archived.is_(False) if cls is Customer else cls.enabled)
         rows = list(db.scalars(query.order_by(cls.id)))
         exact = [row for row in rows if value and (getattr(row, 'name', getattr(row, 'display_name', '')) == value
                  or cls is ProductModel and value in row.aliases)]

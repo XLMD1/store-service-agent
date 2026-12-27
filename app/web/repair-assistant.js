@@ -10,17 +10,17 @@ async function repairAssistantPage(){
   const ticketId=new URLSearchParams(route.split('?')[1]).get('ticket');
   const ticket=ticketId?(await api('/tickets')).items.find(t=>t.id===ticketId&&!t.voided):null;
   if(route!==location.hash)return;
-  shell('维修辅助','查故障含义，结合现场情况继续追问',`<div class="grid service-compare">
+  shell('维修辅助','查故障含义，结合现场情况继续追问',`<div class="grid service-compare repair-layout">
     <section class="panel"><form id="repair-ask" class="fields">
       ${ticket?`<a href="${ticketLink(ticket.id)}">查看原工单</a><small>请核对设备型号和现象，查询时不附带客户资料。工单型号 · ${esc(ticket.fields.model||'待确认')}</small>`:''}
       <label class="field"><span>完整型号</span><select name="model"><option value="">型号待确认</option>
         ${models.map(model=>`<option value="${esc(model)}">${esc(model)}</option>`).join('')}
       </select></label>
       <label class="field"><span>故障码或现象</span><textarea name="problem" maxlength="500" required rows="3" placeholder="例如 壁挂炉报 E3"></textarea></label>
-      <button type="submit" class="primary">查维修依据</button>
-      <p class="muted">请只填写设备现象和检查结果。<a href="#knowledge">直接查说明书原页</a></p>
+      <button type="submit" class="primary">${icon('search')}查维修依据</button>
+      <p class="muted">请只填写设备现象和检查结果。<a href="#knowledge">${icon('book')}直接查说明书原页</a></p>
     </form></section>
-    <section class="panel" data-repair-result aria-live="polite"><p class="muted">填写故障现象后查看说明书依据。</p></section>
+    <section class="panel" data-repair-result aria-live="polite"><p class="muted repair-empty">${icon('book')}填写故障现象后查看说明书依据。</p></section>
   </div>
   ${hasPermission('knowledge.publish')?`<details class="panel section-note" id="repair-feedback-review">
     <summary>查看评测反馈</summary>
@@ -153,7 +153,7 @@ function showRepairResult(container,answer){
     ${answer.points.map(point=>`<article class="service-row"><h3>${repairPointLabels[point.kind]}</h3>
       ${point.condition?`<p>适用条件 · ${esc(point.condition)}</p>`:''}<p>${esc(point.quote)}</p>
       ${repairCitation(answer.sources[point.source-1])}</article>`).join('')}
-    ${guidance?.map(item=>`<article class="service-row"><h3>厂家处理建议</h3><p>${esc(item.quote)}</p>
+    ${guidance?.map(item=>`<article class="service-row repair-guidance"><h3>厂家处理建议</h3><p>${esc(item.quote)}</p>
       ${repairCitation(answer.sources[item.source-1])}</article>`).join('')||''}
     ${guidance?.length===0?'<p class="state">已核对的原文未登记该故障码的厂家处理建议。</p>':''}
     <details class="repair-action repair-manual"><summary>${icon('book')}查看说明书原页</summary>

@@ -116,6 +116,9 @@ def test_correction_preserves_previous_fields_and_only_owner_can_void(applicatio
         assert clerk.post(base + '/revisions', headers=csrf(clerk), json=void).status_code == 403
         voided = owner.post(base + '/revisions', headers=csrf(owner), json=void)
         assert voided.status_code == 200, voided.text
+        directory = '/api/service-records/directory'
+        assert owner.post(directory, headers=csrf(owner), json={'voided':True}).json()['items'][0]['voided']
+        assert not owner.post(directory, headers=csrf(owner), json={'voided':False}).json()['items']
         assert owner.post(base + '/revisions', headers=csrf(owner), json=void).json() == voided.json()
         row = owner.get(history).json()['items'][0]
         assert row['status'] == 'voided' and row['source_id'] == original

@@ -6,13 +6,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import ValidationError
-from sqlalchemy import literal, or_, select, update
+from sqlalchemy import func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.auth.models import User
 from app.auth.router import check_write, current_user, database
 from app.auth.service import ensure_permission, identity, lock_accounts, now
-from app.service_records.models import ServiceAgentTask, ServiceRecord, ServiceRecordDraft, ServiceRecordSupplement
+from app.service_records.models import ServiceAgentTask, ServiceRecord, ServiceRecordDraft, ServiceRecordSupplement, Ticket
 from app.sources.access import REVIEW_PERMISSIONS, active_review_grant, source_visible_to
 from app.sources.models import Source, SourceReviewGrant
 from app.sources.photos import FORMATS, MAX_PIXELS, image_type, persist_original, read_original
@@ -126,10 +126,41 @@ def save_photo(request: Request, user=Depends(photo_submitter), payload=Depends(
 
 @router.get('')
 def list_sources(scope: Literal['mine', 'shared'] = 'mine', offset: int = Query(0, ge=0),
+                 view: Literal['all', 'pending', 'archived', 'tickets'] | None = None,
                  user=Depends(current_user), db=Depends(database, scope='function')):
     ensure_permission(db, user, 'service.read')
     access, in_use = (active_review_grant(Source.id, user.id).exists(), literal(True)) if scope == 'shared' else (
         Source.actor_id == user.id, source_in_use(Source.id))
+    if view:
+        draft, record = ServiceRecordDraft, ServiceRecord
+        counts = (select(draft.source_id, func.count(draft.id).label('total'),
+                         func.count(record.id).label('done'),
+                         func.count(Ticket.id).filter(record.fields['work_kind'].astext.is_(None)).label('tickets'))
+                  .outerjoin(record, record.draft_id == draft.id).outerjoin(Ticket, Ticket.record_id == record.id)
+                  .group_by(draft.source_id).subquery())
+        total, done = func.coalesce(counts.c.total, 0), func.coalesce(counts.c.done, 0)
+        query = (select(Source, in_use, total, done).outerjoin(counts, counts.c.source_id == Source.id)
+                 .where(access, Source.deleted_at.is_(None)))
+        if scope == 'mine':
+            completion = select(ServiceRecordSupplement.id).where(
+                ServiceRecordSupplement.source_id == Source.id,
+                ServiceRecordSupplement.operation_id == Source.request_id).exists()
+            automatic = or_(
+                (Source.source_label.in_(['售后报修', '安装需求', '工单照片'])) &
+                (total > 0) & (counts.c.tickets == total),
+                (Source.source_label == '工单完工结果') & (total == 0) & completion)
+            query = query.where(func.coalesce(automatic, False).is_(view == 'tickets'))
+        archived = (total > 0) & (total == done)
+        if view in ('pending', 'archived'):
+            query = query.where(archived if view == 'archived' else ~archived)
+        rows = db.execute(query.order_by(Source.submitted_at.desc(), Source.id.desc())
+                          .offset(offset).limit(PAGE_SIZE + 1)).all()
+        shared = db.scalar(select(Source.id).where(Source.deleted_at.is_(None),
+                           active_review_grant(Source.id, user.id).exists()).limit(1))
+        return {'supports_review_access': True, 'has_shared': bool(shared),
+                'items': [{**summary(source), 'can_delete': not used, 'total': n, 'archived': finished}
+                          for source, used, n, finished in rows[:PAGE_SIZE]],
+                'next_offset': offset + PAGE_SIZE if len(rows) > PAGE_SIZE else None}
     rows = list(db.execute(select(Source, in_use).where(access, Source.deleted_at.is_(None))
         .order_by(Source.submitted_at.desc(), Source.id.desc()).offset(offset).limit(PAGE_SIZE + 1)))
     return {'supports_review_access': True,

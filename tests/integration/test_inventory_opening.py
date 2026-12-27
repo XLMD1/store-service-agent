@@ -98,7 +98,8 @@ def test_missing_fields_can_be_saved_without_executable_operation(opening):
     client, params = opening
     item = draft(client, {})
     assert item['state'] == 'missing' and item['operation_id'] is None
-    assert {'warehouse_id', 'model_id', 't0', 'on_hand', 'basis_note'} <= set(item['missing_fields'])
+    assert set(item['missing_fields']) == {'warehouse_id', 'model_id', 't0', 'on_hand'}
+    params.pop('basis_note')
     response = client.patch('/api/drafts/' + item['id'], headers=csrf(client), json={
         'expected_version': 1, 'parameters': params})
     assert response.status_code == 200 and response.json()['version'] == 2
@@ -145,7 +146,7 @@ def test_current_permissions_and_actor_binding_are_enforced(application, opening
     user = create_user(client, roles=['technician'])
     with TestClient(application) as worker:
         login(worker, {'username': 'demo-stock', 'password': 'Sample-Stock-Password-123'})
-        assert balance(worker, params)['status'] == 'uninitialized'
+        assert worker.get('/api/inventory/balance', params={k: params[k] for k in ('warehouse_id', 'model_id')}).status_code == 403
         assert confirm(worker, item).status_code == 403
         assert worker.get('/api/operations/' + item['operation_id']).status_code == 403
         assert worker.post('/api/drafts', headers=csrf(worker), json={

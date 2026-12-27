@@ -19,10 +19,12 @@ from app.service_records.router import save_archive, preview_archive
 from app.service_records.customers import LinkCustomer, bind_customer, check_customer_access, check_link_access, customer_matches
 from app.service_records.schemas import CustomerArchiveConfirm, ArchivePreview, DraftFields, SupplementConfirm
 from app.catalog.models import CatalogAudit, Customer
-from app.catalog.router import customer_blocker, customer_for_change, customer_revision, write_catalog
+from app.catalog.router import archive_blockers, customer_blocker, customer_for_change, customer_revision, write_catalog
 from app.catalog.schemas import CustomerCreate
 from app.service_records.models import ServiceAgentTask, ServiceContact, ServiceCustomerLink
 from app.service_records.ocr import recognize_photo
+from app.sources.access import source_visible_to
+from app.sources.models import Source
 from app.sources.photos import read_original
 from app.sources.router import save_source, visible_source, source_in_use
 from app.work_fees.service import remaining, ticket_claims
@@ -124,6 +126,7 @@ def customer_overview(customer_id: UUID, user=Depends(current_user), db=session)
         .where(ServiceCustomerLink.customer_id == customer.id).order_by(ServiceContact.address, ServiceContact.id))}
     fill_customer_tickets(db, contacts)
     return {'id': customer.id, 'display_name': customer.display_name, 'phone': customer.phone,
+            'archived': customer.archived, 'archive_blockers': [] if customer.archived else archive_blockers(db, customer.id),
             'revision': customer_revision(customer), 'delete_blocker': customer_blocker(db, customer.id),
             'address': customer.address, 'note': customer.note, 'contacts': list(contacts.values())}
 
@@ -395,7 +398,10 @@ def from_archive(record_id: UUID, payload: ArchivedIntake, user=Depends(current_
         raise HTTPException(409, 'Review latest record')
     ticket = db.scalar(select(Ticket).where(Ticket.record_id == record.id))
     if not ticket:
-        if not db.get(ServiceCustomerLink, record.contact_id):
+        link = db.get(ServiceCustomerLink, record.contact_id)
+        if link and db.get(Customer, link.customer_id).archived:
+            raise HTTPException(409, '客户已归档，请先恢复客户。')
+        if not link:
             raise HTTPException(409, 'Link the historical service address first')
         verified_contact_fields(record.fields)
         ticket = Ticket(record_id=record.id, actor_id=user.id, request_id=new_id(),
@@ -426,9 +432,10 @@ def calendar_visits(ticket, names):
 
 
 @router.get('')
-def listing(user=Depends(current_user), db=session):
+def listing(include_history: bool = False, user=Depends(current_user), db=session):
     owner = scope(db, user)
-    query = select(Ticket, ServiceRecord).join(ServiceRecord, Ticket.record_id == ServiceRecord.id)
+    query = select(Ticket, ServiceRecord).select_from(ServiceRecord).join(
+        Ticket, Ticket.record_id == ServiceRecord.id, isouter=owner and include_history)
     if not owner:
         query = query.where(select(WorkerFee.id).where(WorkerFee.work_id == Ticket.current_work,
                                                      WorkerFee.worker_id == user.id).exists())
@@ -442,13 +449,24 @@ def listing(user=Depends(current_user), db=session):
     for work, name in db.execute(assignments):
         names.setdefault(work, []).append(name)
     items = []
+    history = []
     for t, r in db.execute(query.order_by(Ticket.created_at.desc(), Ticket.id)):
+        if t is None:
+            if not r.voided:
+                history.append(dict(record_id=r.id, contact_id=r.contact_id, kind=r.fields.get('work_kind'),
+                                    created=r.archived_at.astimezone(zone).date(),
+                                    fields={k:r.fields.get(k) for k in
+                                            ('customer_name','address','phone','problem','model','error_code')}))
+            continue
         items.append(dict(id=t.id, kind=t.kind, record_id=r.id, contact_id=r.contact_id, device=t.device, state=t.state,
                           created=t.created_at.astimezone(zone).date(), due=t.due, callback=t.callback if owner else None,
                           visits=sum(e['action']=='scheduled' for e in t.events), calendar_visits=calendar_visits(t, names),
                           workers=names.get(t.current_work, []) if owner else [], voided=r.voided, version=len(t.events)+1, fields={k:r.fields.get(k) for k in
                           ('customer_name','address','phone','problem','model','error_code')}))
-    return {'today': today, 'items': items}
+    result = {'today': today, 'items': items}
+    if include_history:
+        result['history'] = history
+    return result
 
 
 def authorized(db, ticket, user, owner):
@@ -471,7 +489,11 @@ def detail(ticket_id: UUID, user=Depends(current_user), db=session):
             for f,w,name in db.execute(query.order_by(WorkOrder.scheduled_on.desc()))]
     groups = ticket_claims(db, ticket.record_id, None if owner else user.id)
     claims = [row | groups.get(row['id'], {}) for row in fees if not groups.get(row['id'], {}).get('blocked')]
-    return {'fees':fees, 'claims':claims, 'events':[{k:e[k] for k in ('action','note','at','name','day')}
+    source_id = db.scalar(select(Source.id).join(ServiceRecordDraft, ServiceRecordDraft.source_id == Source.id)
+                          .join(ServiceRecord, ServiceRecord.draft_id == ServiceRecordDraft.id)
+                          .where(ServiceRecord.id == ticket.record_id, Source.deleted_at.is_(None),
+                                 source_visible_to(user.id)))
+    return {'source_id': source_id, 'fees':fees, 'claims':claims, 'events':[{k:e[k] for k in ('action','note','at','name','day')}
             for e in ticket.events if owner or e['action']!='callback'], 'version':len(ticket.events)+1}
 
 

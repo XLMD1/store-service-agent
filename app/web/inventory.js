@@ -7,9 +7,9 @@ function warehouseCandidates(rows,input){
 }
 function stockTabs(active){
   if(isMockMode())return '';
-  const tabs=[['inventory','当前库存'],['ledger','库存流水']];
-  if(hasPermission('inventory.correct'))tabs.push(['count','库存盘点'],['reconciliation','账面核对']);
-  return `<nav class="stock-tabs" aria-label="库存中心">${tabs.map(([page,name])=>`<a href="#${page}" ${active===page?'aria-current="page"':''}>${name}</a>`).join('')}<span id="stock-alert"></span></nav>`;
+  const tabs=[['inventory','库存总览'],['ledger','库存流水']];
+  if(hasPermission('inventory.correct'))tabs.push(['count','库存盘点']);
+  return `<nav class="stock-tabs" aria-label="库存中心">${tabs.map(([page,name])=>`<a href="#${page}" ${active===page?'aria-current="page"':''}>${name}</a>`).join('')}</nav>`;
 }
 async function stockAlerts(){
   const slot=$('#stock-alert');
@@ -18,20 +18,42 @@ async function stockAlerts(){
     if(!slot.isConnected)return;
     try{
       const {count}=await api('/inventory/alerts');
-      slot.innerHTML=count?`<a class="stock-loss" href="#reconciliation">库存异常 · ${count} 项 ›</a>`:'';
-    }catch{slot.innerHTML='<a href="#reconciliation">核对失败，点击重试</a>';}
+      slot.innerHTML=count?`<a class="stock-loss" href="#inventory?checks=1">库存异常 · ${count} 项 ›</a>`:'';
+    }catch{slot.innerHTML='<a href="#inventory?checks=1">核对失败，点击重试</a>';}
     if(slot.isConnected)setTimeout(refresh,300000);
   };
   await refresh();
 }
-function inventoryResults(result){
+function inventoryResults(result,filtered=false){
   const {warehouse,totals,items}=result,opened=items.filter(row=>row.status==='opened'),unknown=items.filter(row=>row.status!=='opened');
-  const modelCard=row=>`<article class="stock-card"><div class="section-head"><h3>${esc(row.model.name)}</h3><span class="badge">已建账${row.model.enabled?'':' · 型号停用'}</span></div>${metrics(row)}<div class="actions"><a class="button" href="#ledger?warehouse=${warehouse.id}&model=${row.model.id}">${icon('file')}查看流水</a><a class="button" href="#reservations?warehouse=${warehouse.id}&model=${row.model.id}">${icon('box')}查看预留</a>${warehouse.enabled&&row.model.enabled&&!isMockMode()&&hasPermission('inventory.correct')?`<a class="button" href="#count?warehouse=${warehouse.id}&model=${row.model.id}">盘点库存</a>`:''}</div><p class="muted section-note">建账起点：${stamp(row.t0)}</p></article>`;
-  const heading=`<div class="section-head stock-heading"><h2>${esc(warehouse.name)}</h2><span class="badge">${warehouse.enabled?'启用':'库房已停用'}</span></div>`;
-  const details=opened.length?`<section aria-label="分型号库存" class="grid stock-grid">${opened.map(modelCard).join('')}</section>`:'<section class="panel"><div class="state warning">本次查询没有已建账型号，库存数量尚未确认，不能按0台理解。</div></section>';
-  const total=opened.length?`<section class="panel stock-total"><h2>已建账型号合计 · ${totals.opened_model_count}种</h2>${metrics(totals)}<p class="muted">仅合计本次查询中已建账的型号${unknown.length?'，其余'+unknown.length+'种未建账，不计入合计':''}。</p></section>`:'';
-  const missing=unknown.length?`<section class="panel"><details class="unknown-models"><summary>${unknown.length}种型号尚未在此库房建账</summary><p class="muted">下列是已登记的型号资料；尚无该库房台账，不能据此认定库里有货或没货。</p>${unknown.map(row=>`<div class="row"><div><strong>${esc(row.model.name)}</strong><p>未建账 · 库存未知${row.model.enabled?'':' · 型号已停用'}</p></div>${canOpen()&&warehouse.enabled&&row.model.enabled?`<a class="button" href="#opening?warehouse=${warehouse.id}&model=${row.model.id}">建账</a>`:''}</div>`).join('')}</details></section>`:items.length?'':'<section class="panel"><div class="state">尚未登记型号资料，请由负责人维护后核对建账。</div></section>';
-  return heading+details+total+`<p class="muted">查询截至：${stamp(result.queried_at)} · 北京时间<br>数量依据已登记记录，未建账范围不按零库存处理。</p>`+missing;
+  const modelCard=row=>{
+    const query=new URLSearchParams({warehouse:warehouse.id,model:row.model.id});
+    return `<article class="stock-card stock-entry${row.available===0?' stock-empty':''}">
+      <div class="stock-name"><h3>${esc(row.model.name)}${row.model.enabled?'':' · 已停用'}</h3>
+        <small>开始记录 ${stamp(row.t0)}</small></div>
+      ${metrics(row)}
+      <div class="stock-links">
+        <a href="#ledger?${query}">查看流水</a>
+        <a href="#reservations?${query}">查看留货</a>
+        ${warehouse.enabled&&row.model.enabled&&!isMockMode()&&hasPermission('inventory.correct')?`<a href="#count?${query}">盘点库存</a>`:''}
+      </div>
+    </article>`;
+  };
+  const heading=`<div class="stock-summary">
+    <div class="stock-name"><h2>${icon('stock')}${esc(warehouse.name)}${warehouse.enabled?'':' · 已停用'}</h2>
+      <small>${filtered&&items.length?esc(items[0].model.name)+' · ':''}已登记 ${opened.length} 种型号${unknown.length?' · 未登记 '+unknown.length+' 种':''}</small>
+    </div>
+    ${opened.length?metrics(totals):'<small>暂无已登记库存</small>'}
+    <div class="stock-time"><small>查询时间（北京时间）</small>${stamp(result.queried_at)}</div>
+  </div>`;
+  const details=opened.length?`<div class="stock-list" aria-label="分型号库存">
+    <div class="stock-columns" aria-hidden="true"><span>商品型号</span><span>实物在库</span><span>已预留</span><span>可售</span><span>操作</span></div>
+    ${opened.map(modelCard).join('')}
+  </div>`:'';
+  const missing=unknown.length?`<section class="panel"><details class="unknown-models"><summary>查看未登记型号（${unknown.length}）</summary><p class="muted">以下型号尚未登记初始库存，数量未知。</p>${unknown.map(row=>`<div class="row"><div><strong>${esc(row.model.name)}</strong><p>未登记库存 · 库存未知${row.model.enabled?'':' · 型号已停用'}</p></div>${canOpen()&&warehouse.enabled&&row.model.enabled?`<a class="button" href="#opening?warehouse=${warehouse.id}&model=${row.model.id}">登记初始库存</a>`:''}</div>`).join('')}</details></section>`:items.length?'':'<section class="panel"><div class="state">尚未登记型号资料，请由负责人维护后登记初始库存。</div></section>';
+  return `<section class="panel stock-sheet">${heading}${details}
+    ${unknown.length?'<footer>未登记型号不计入合计。</footer>':''}
+  </section>${missing}`;
 }
 async function inventoryPage(){
   await loadCatalog();
@@ -42,8 +64,11 @@ async function inventoryPage(){
     outbound?[outbound,'出库',hasPermission('inventory.outbound')&&hasPermission('reservation.pickup')?'普通出库或预留提货':hasPermission('inventory.outbound')?'从可售库存出货':'办理客户预留提货']:null,
     hasPermission('reservation.confirm')?['#movement?kind=reservation_create','办理留货','为客户新增预留']:null,
     state.user.permissions.some(x=>['inventory.inbound','inventory.outbound','reservation.confirm','reservation.cancel','reservation.pickup','inventory.opening'].includes(x))?['#pending','待核对草稿','继续未完成的操作']:null].filter(Boolean);
-  shell(isMockMode()?'库存':'库存中心','查看在库、预留和可售数量',`${stockTabs('inventory')}<section class="panel query-panel"><div class="section-head"><h2>查询库存</h2><span class="badge">按库房查看</span></div><form id="query-form" class="fields"><div class="grid query-fields"><div class="field inventory-picker"><label for="warehouse-name">库房名称</label><div class="picker-control"><input name="warehouse_name" type="text" value="" id="warehouse-name" required maxlength="100" autocomplete="off" placeholder="输入或选择库房"><button type="button" id="warehouse-toggle" aria-label="选择库房" title="选择库房" aria-expanded="false" aria-controls="warehouse-choices"><span class="picker-toggle-label">选择库房</span>${icon('chevron')}</button></div><div id="warehouse-choices" class="picker-choices" role="region" aria-label="库房选项" hidden></div></div><div class="field inventory-picker"><label for="model-name">型号</label><div class="picker-control"><input name="model_name" type="text" value="" id="model-name" required maxlength="100" autocomplete="off" placeholder="输入或选择型号"><input name="model_id" type="hidden" value=""><button type="button" id="model-toggle" aria-label="选择型号" title="选择型号" aria-expanded="false" aria-controls="model-choices"><span class="picker-toggle-label">选择型号</span>${icon('chevron')}</button></div><div id="model-choices" class="picker-choices" role="region" aria-label="型号选项" hidden></div></div><button class="primary">${icon('search')}查询库存</button></div><p class="muted">可输入或选择型号，默认显示全部型号。</p></form><nav class="query-links" aria-label="库存查询入口"><a href="#reservations">留货管理</a>${isMockMode()?'<a href="#ledger">库存流水</a>':''}<a href="${owner&&!isMockMode()?'#business-report?view=stock':'#statistics'}">进货统计</a></nav></section><div id="balance" class="stock-results" aria-live="polite"><section class="panel"><div class="state">请填写库房名称并选择型号，点击“查询库存”后显示结果。</div></section></div>${daily.length?`<section class="panel"><h2>日常办理</h2><nav class="operation-grid" aria-label="库存办理">${daily.map(([href,title,hint])=>`<a class="operation-link" href="${href}"><strong>${title}</strong><small>${hint}</small></a>`).join('')}</nav><p class="muted section-note">已有留货的客户提货或取消，请先到<a href="#reservations">留货管理</a>选定具体记录。</p></section>`:''}${owner||hasPermission('reservation.confirm')?`<section class="panel settings-panel"><details><summary>基础设置</summary><nav class="actions" aria-label="库存设置">${hasPermission('reservation.confirm')?'<a class="button" href="#customers">客户资料</a>':''}${owner?'<a class="button" href="#catalog">库房与型号</a><a class="button" href="#opening">期初建账</a>':''}</nav><p class="muted section-note">一个库房可以存放多个型号，每个库房与型号分别核对一次建账起点。</p></details></section>`:''}`);
-  stockAlerts();
+  shell(isMockMode()?'库存':'库存中心','查看在库、预留和可售数量',`<div class="stock-top">${stockTabs('inventory')}${hasPermission('inventory.correct')?'<section id="stock-health" aria-label="库存数据检查"></section>':''}</div>
+    <section class="panel query-panel"><form id="query-form" class="fields"><div class="grid query-fields"><div class="field inventory-picker"><label for="warehouse-name">库房名称</label><div class="picker-control"><input name="warehouse_name" type="text" value="" id="warehouse-name" required maxlength="100" autocomplete="off" placeholder="输入或选择库房"><button type="button" id="warehouse-toggle" aria-label="选择库房" title="选择库房" aria-expanded="false" aria-controls="warehouse-choices"><span class="picker-toggle-label">选择库房</span>${icon('chevron')}</button></div><div id="warehouse-choices" class="picker-choices" role="region" aria-label="库房选项" hidden></div></div><div class="field inventory-picker"><label for="model-name">型号</label><div class="picker-control"><input name="model_name" type="text" value="" id="model-name" required maxlength="100" autocomplete="off" placeholder="输入或选择型号"><input name="model_id" type="hidden" value=""><button type="button" id="model-toggle" aria-label="选择型号" title="选择型号" aria-expanded="false" aria-controls="model-choices"><span class="picker-toggle-label">选择型号</span>${icon('chevron')}</button></div><div id="model-choices" class="picker-choices" role="region" aria-label="型号选项" hidden></div></div><button class="primary">${icon('search')}查询库存</button></div></form>
+    <nav class="query-links" aria-label="库存查询入口">${owner?'<a href="#opening">登记初始库存</a>':''}<a href="#reservations">留货管理</a>${isMockMode()?'<a href="#ledger">库存流水</a>':''}<a href="${owner&&!isMockMode()?'#business-report?view=stock':'#statistics'}">进货统计</a></nav></section><div id="balance" class="stock-results" aria-live="polite"><section class="panel"><div class="state">请填写库房名称并选择型号，点击“查询库存”后显示结果。</div></section></div>${daily.length?`<section class="panel"><h2>日常办理</h2><nav class="operation-grid" aria-label="库存办理">${daily.map(([href,title,hint])=>`<a class="operation-link" href="${href}"><strong>${title}</strong><small>${hint}</small></a>`).join('')}</nav><p class="muted section-note">已有留货的客户提货或取消，请先到<a href="#reservations">留货管理</a>选定具体记录。</p></section>`:''}${owner||hasPermission('reservation.confirm')?`<section class="panel settings-panel"><details><summary>基础设置</summary><nav class="actions" aria-label="库存设置">${hasPermission('reservation.confirm')?'<a class="button" href="#customers">客户资料</a>':''}${owner?'<a class="button" href="#catalog">库房与型号</a>':''}</nav></details></section>`:''}`);
+  const health=$('#stock-health');
+  if(health)bindStockHealth(health,location.hash==='#inventory?checks=1');
   const form=$('#query-form'),panel=$('#balance'),choices=$('#warehouse-choices'),toggle=$('#warehouse-toggle'),modelChoices=$('#model-choices'),modelToggle=$('#model-toggle');
   const modelRows=[{id:'all',name:'全部型号'},...state.models];
   const closeModels=()=>{modelChoices.hidden=true;modelToggle.setAttribute('aria-expanded','false');};
@@ -83,7 +108,13 @@ async function inventoryPage(){
     if(view)view.inventory={warehouse:selected.id,model:modelId};
     const params=new URLSearchParams({warehouse_id:selected.id});
     if(modelId!=='all')params.set('model_id',modelId);
-    try{const result=await FormState.freezeWhile(form,()=>api('/inventory/overview?'+params));if(form.isConnected)panel.innerHTML=inventoryResults(result);}catch(error){if(form.isConnected)notify(error.message);}
+    panel.innerHTML='<div class="state">正在查询库存…</div>';
+    try{
+      const result=await FormState.freezeWhile(form,()=>api('/inventory/overview?'+params));
+      if(form.isConnected)panel.innerHTML=inventoryResults(result,modelId!=='all');
+    }catch(error){
+      if(form.isConnected)panel.innerHTML=`<div class="state warning">查询失败，请重新查询。${esc(error.message)}</div>`;
+    }
   };
   if(view&&!view.inventory&&!isMockMode()){
     const first=state.warehouses.find(row=>row.enabled);
@@ -117,8 +148,8 @@ async function stockCountPage(params){
   if(!warehouse){form.textContent='请先添加库房。';return;}
   const data=await api('/inventory/overview?warehouse_id='+encodeURIComponent(warehouse)+(model?'&model_id='+encodeURIComponent(model):''));
   const items=data.items.filter(x=>x.status==='opened'&&x.model.enabled);
-  if(!items.length){form.textContent='暂无已建账的启用型号，请先核对建账情况。';return;}
-  form.innerHTML=`<p class="muted">仅列出已建账的启用型号 · 共 ${items.length} 项</p>
+  if(!items.length){form.textContent='暂无已登记库存的启用型号，请先核对库存登记情况。';return;}
+  form.innerHTML=`<p class="muted">仅列出已登记库存的启用型号 · 共 ${items.length} 项</p>
     ${items.map((x,i)=>`<div class="count-line"><div><strong>${esc(x.model.name)}</strong><p>账面 ${x.on_hand} 台 · 预留 ${x.reserved} 台</p></div>
       <label>实盘数量<input type="number" inputmode="numeric" placeholder="留空跳过" min="${x.reserved}" max="2147483647" name="count${i}"></label><b>未盘</b></div>`).join('')}
     <div id="count-total"></div>${field('差异说明（必填）','basis_note','','required maxlength="1000" placeholder="例如：现场清点，发现漏记损耗"')}

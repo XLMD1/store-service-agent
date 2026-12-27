@@ -146,3 +146,35 @@ def test_unrecognized_sid_does_not_change_permissions(offline_manage, monkeypatc
     monkeypatch.setattr(m, 'run', lambda *a, **k: pytest.fail('Must not change ACLs for an invalid SID'))
     with pytest.raises(ValueError, match='无法识别安装账号'):
         m.prepare_data_directory()
+
+
+@pytest.mark.parametrize('changed', [False, True])
+def test_backup_rejects_unrestorable_original(offline_manage, monkeypatch, tmp_path, changed):
+    m = offline_manage
+    originals = m.DATA / 'originals'
+    originals.mkdir()
+    original = originals / ('00000000-0000-0000-0000-000000000001.original' if changed else 'sample.original')
+    original.write_bytes(b'sample')
+    config = {'database_url': 'postgresql+psycopg://sample@127.0.0.1/sample',
+              'source_files_dir': str(originals)}
+
+    def fake_run(exe, *args, **kwargs):
+        if exe.name == 'pg_dump.exe':
+            Path(args[-1]).write_bytes(b'sample dump')
+
+    monkeypatch.setattr(m, 'run', fake_run)
+    output = tmp_path / 'backup.zip'
+    if changed:
+        checksum = m.checksum
+
+        def change_after_hash(path):
+            digest = checksum(path)
+            if path == original:
+                path.write_bytes(b'updated')
+            return digest
+
+        monkeypatch.setattr(m, 'checksum', change_after_hash)
+    with pytest.raises(ValueError, match='备份校验失败' if changed else '无法识别'):
+        m.create_backup(config, output)
+    assert not output.exists()
+    assert original.read_bytes() == (b'updated' if changed else b'sample')

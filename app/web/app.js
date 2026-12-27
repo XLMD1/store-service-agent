@@ -96,11 +96,15 @@ async function api(path, method='GET', body){
     const messages={401:'登录已失效或账号密码不正确，请重新登录。',403:'当前账号无权操作，或确认凭据已失效。',409:'数据或草稿已变化，请重新查询、预览并确认。',422:'输入不符合要求，请核对数量、时间、资料状态及留货依据。',429:'登录尝试过多，请在5分钟后重试。',404:'未找到对应资料或草稿。'};
     if(response.status===409&&data?.detail==='Address already linked')messages[409]='该服务地址已关联另一位客户。本次未保存，请核对客户和地址。';
     if(response.status===409&&data?.detail==='Customer matches changed')messages[409]='客户资料已变化，本次未建单。请点击「重新匹配」后核对。';
-    if(path.startsWith('/sales')&&response.status===422){
-      messages[422]=data.detail==='Quantity exceeds available stock'?'可售库存不足，请核对单内各型号的合计数量。':'请核对商品、数量、单价和库存建账状态。';
+    const needsOpening=response.status===422&&data?.detail==='Open this warehouse/model before recording stock events';
+    if(needsOpening){
+      messages[422]='该库房的这个型号尚未登记初始库存，请先到库存中心登记。';
     }
-    const billingHint=/^\/(billing|work-fees|stock-count|operations|sales)\b/.test(path)&&typeof data?.detail==='string'&&/[\u4e00-\u9fff]/.test(data.detail)?data.detail:null;
-    throw Object.assign(new Error(billingHint||messages[response.status]||'服务暂时不可用，请按原操作核验。'),{status:response.status,billingHint});
+    if(path.startsWith('/sales')&&response.status===422){
+      messages[422]=data.detail==='Quantity exceeds available stock'?'可售库存不足，请核对单内各型号的合计数量。':'请核对商品、数量、单价和库存登记情况。';
+    }
+    const billingHint=/^\/(billing|catalog\/customers|inventory\/suppliers|work-fees|stock-count|operations|sales)\b/.test(path)&&typeof data?.detail==='string'&&/[\u4e00-\u9fff]/.test(data.detail)?data.detail:null;
+    throw Object.assign(new Error(billingHint||messages[response.status]||'服务暂时不可用，请按原操作核验。'),{status:response.status,billingHint,needsOpening});
   }
   return data;
 }
@@ -130,16 +134,16 @@ function keepSidebarCurrentVisible(){
 }
 function businessNavigation(navigation,current,title){
   const outbound=outboundEntry().slice(1);
-  const active=current==='task'?'task-center':current==='movement'&&title==='客户要货'?'sales':!isMockMode()&&['ledger','count','reconciliation','correction'].includes(current)?'inventory':!isMockMode()&&current==='pending'?'task-center':current==='movement'?(['出库','普通出库','预留提货'].includes(title)?outbound:'reservations'):['source','service-draft'].includes(current)&&!isMockMode()?'sources':['service-detail','service-agent','service-task'].includes(current)&&!isMockMode()?'tickets':current==='work-fee'?'work-fees':current;
-  const navIcons={home:'dashboard',pending:'tasks',sources:'archive','service-search':'people','work-fees':'wallet',
+  const active=current==='task'?'task-center':current==='movement'&&title==='客户要货'?'sales':!isMockMode()&&['ledger','count','correction'].includes(current)?'inventory':!isMockMode()&&current==='pending'?'task-center':current==='movement'?(['出库','普通出库','预留提货'].includes(title)?outbound:'reservations'):['sources','source','service-draft','service-detail','service-agent','service-task'].includes(current)&&!isMockMode()?'tickets':current==='work-fee'?'work-fees':current;
+  const navIcons={home:'dashboard',pending:'tasks','service-search':'people','work-fees':'wallet',
     inventory:'stock',sales:'cart',inbound:'enter',[outbound]:'exit',reservations:'clock',statistics:'chart',knowledge:'book',ledger:'tasks',customers:'people'};
   const link=([page,label,symbol,permission,shortLabel])=>`<a href="#${page}" title="${label}" aria-label="${label}" ${active===page?'aria-current="page"':''}>${icon(navIcons[page]||symbol)}<span class="nav-label">${label}</span><span class="nav-short" aria-hidden="true">${shortLabel}</span></a>`;
   const groups=[{id:'daily',label:'日常工作',short:'日常',pages:['home','task-center','pending']},
     {id:'service',label:isMockMode()?'售后管理':hasPermission('work_fee.manage')?'客户与服务':'上门服务',short:'售后',
       pages:['service-search','tickets','repair-assistant','work-fees']},
     {id:'stock',label:'库存管理',short:'库存',pages:['inventory','inbound','sales',outbound,'reservations']},
-    {id:'reports',label:'统计与核对',short:'统计',pages:['billing','business-report','statistics','ledger','reconciliation','correction']},
-    {id:'setup',label:'资料与设置',short:'资料',pages:['knowledge','sources','technicians','catalog','customers','opening','deepseek-settings','settings']}];
+    {id:'reports',label:'统计与核对',short:'统计',pages:['billing','business-report','statistics','ledger','correction']},
+    {id:'setup',label:'资料与设置',short:'资料',pages:['knowledge','technicians','catalog','customers','opening','deepseek-settings','settings']}];
   return groups.map(group=>{
     const rows=group.pages.map(page=>navigation.find(row=>row[0]===page)).filter(Boolean);
     if(!rows.length)return '';
@@ -154,7 +158,7 @@ function businessNavigation(navigation,current,title){
     return `<details class="sidebar-group" data-sidebar-group="${group.id}" ${open?'open':''}><summary>${caption}<span class="sidebar-caret" aria-hidden="true">›</span></summary>${rows.map(link).join('')}</details>`;
   }).join('');
 }
-function storeBar(links,preferences,identity){
+function storeBar(links,preferences){
   const user=esc(state.user.username),initial=esc(Array.from(state.user.username)[0].toUpperCase());
   return `<div class="store-bar"><div class="store-bar-inner">
     <a href="#home" class="store-logo">${icon('shop')}门店助手</a>
@@ -163,7 +167,13 @@ function storeBar(links,preferences,identity){
       ${icon('search')}<span>搜索功能</span><kbd>Ctrl K</kbd></button>
     <details class="workbench-preferences">
       <summary aria-label="账户与显示"><span class="account-initial" aria-hidden="true">${initial}</span><span class="account-name">${user}</span>${icon('chevron')}</summary>
-      <div>${preferences}${identity}</div>
+      <div class="account-panel">
+        <div class="identity"><span class="account-initial" aria-hidden="true">${initial}</span>
+          <div><strong>${user}</strong><small>当前已登录</small></div><button id="logout" type="button">退出登录</button>
+        </div>
+        ${preferences}
+        <section id="version-info"><strong>版本与更新</strong><small></small><p aria-live="polite"></p><button type="button" hidden>检查更新</button></section>
+      </div>
     </details>
   </div></div>
   <dialog id="function-finder" aria-labelledby="finder-title">
@@ -193,6 +203,7 @@ function bindStoreBar(){
       section.hidden=!section.querySelector('a:not([hidden])');
     }
     finder.querySelector('[role=status]').hidden=!!visible().length;
+    list.scrollTop=0;
   };
   function open(event){
     closeMenus();
@@ -210,6 +221,7 @@ function bindStoreBar(){
     if(event.currentTarget.classList.contains('store-search'))input.focus();
     else finder.querySelector('button').focus();
     finder.scrollTop=0;
+    list.scrollTop=0;
   }
   document.querySelectorAll('[data-open-finder]').forEach(btn=>btn.onclick=open);
   finder.onclick=e=>{
@@ -278,12 +290,13 @@ function trackPage(event){
 
 function shell(title,subtitle,content,action='',secondary=false){
   const permissions=state.user.permissions,current=location.hash.slice(1).split('?')[0]||'home';
-  const navigation=[...(!isMockMode()&&permissions.some(item=>['work_fee.manage','work_fee.report'].includes(item))?[['work-fees',hasPermission('work_fee.manage')?'工费台账':'我的工费','clipboard',hasPermission('work_fee.manage')?'work_fee.manage':'work_fee.report','工费']]:[]),...(!isMockMode()?[['billing','账务对账','wallet','work_fee.manage','对账'],['home','工作台','home','inventory.read','工作'],['deepseek-settings','DeepSeek设置','settings','account.manage','模型'],['sources','售后原始资料','file','service.read','来源'],['service-search','客户管理','file','work_fee.manage','客户'],['repair-assistant','维修辅助','wrench','repair.answer','维修']]:[]),...(isMockMode()?[['home','工作台','home','inventory.read','工作'],['service-search','售后档案','file','service.read','售后'],['repair-assistant','维修辅助','wrench','repair.query','维修'],['settings','资料与设置','settings','inventory.read','设置']]:[]),['inventory',isMockMode()?'库存查询':'库存中心','box','inventory.read','库存'],['reservations','留货管理','box','inventory.read','留货'],['ledger','库存流水','file','inventory.read','流水'],['pending','待核对草稿','clipboard',permissions.find(x=>['inventory.inbound','inventory.outbound','reservation.confirm','reservation.cancel','reservation.pickup','inventory.opening',...(isMockMode()?['service.draft']:['inventory.read'])].includes(x)),'草稿'],['statistics','进货统计','file','inventory.read','统计'],['correction','原单更正','settings','inventory.correct','更正'],['reconciliation','库存对账','file','inventory.correct','对账'],['inbound','登记入库','plus','inventory.inbound','入库'],...(!isMockMode()&&outboundEntry()?[ [outboundEntry().slice(1),'出库','box',hasPermission('inventory.outbound')?'inventory.outbound':'reservation.pickup','出库'] ]:[]),['customers','客户资料','file','reservation.confirm','客户'],['catalog','库房与型号','settings','inventory.opening','资料'],['opening','期初建账','settings','inventory.opening','建账']].filter(row=>permissions.includes(row[3])&&(isMockMode()||!['pending','customers','ledger','correction','reconciliation'].includes(row[0])&&!(row[0]==='statistics'&&state.user.roles?.includes('owner'))));
+  const workspacePermission=hasPermission('inventory.read')?'inventory.read':'service.read';
+  const navigation=[...(!isMockMode()&&permissions.some(item=>['work_fee.manage','work_fee.report'].includes(item))?[['work-fees',hasPermission('work_fee.manage')?'工费账本':'我的工费','clipboard',hasPermission('work_fee.manage')?'work_fee.manage':'work_fee.report','工费']]:[]),...(!isMockMode()?[['billing','账务对账','wallet','work_fee.manage','对账'],['home','工作台','home',workspacePermission,'工作'],['deepseek-settings','DeepSeek设置','settings','account.manage','模型'],['service-search','客户管理','file','work_fee.manage','客户'],['repair-assistant','维修辅助','wrench','repair.answer','维修']]:[]),...(isMockMode()?[['home','工作台','home',workspacePermission,'工作'],['service-search','售后档案','file','service.read','售后'],['repair-assistant','维修辅助','wrench','repair.query','维修'],['settings','资料与设置','settings','inventory.read','设置']]:[]),['inventory',isMockMode()?'库存查询':'库存中心','box','inventory.read','库存'],['reservations','留货管理','box','inventory.read','留货'],['ledger','库存流水','file','inventory.read','流水'],['pending','待核对草稿','clipboard',permissions.find(x=>['inventory.inbound','inventory.outbound','reservation.confirm','reservation.cancel','reservation.pickup','inventory.opening',...(isMockMode()?['service.draft']:['inventory.read'])].includes(x)),'草稿'],['statistics','进货统计','file','inventory.read','统计'],['correction','原单更正','settings','inventory.correct','更正'],['inbound','登记入库','plus','inventory.inbound','入库'],...(!isMockMode()&&outboundEntry()?[ [outboundEntry().slice(1),'出库','box',hasPermission('inventory.outbound')?'inventory.outbound':'reservation.pickup','出库'] ]:[]),['customers','客户资料','file','reservation.confirm','客户'],['catalog','库房与型号','settings','inventory.opening','资料'],['opening','登记初始库存','settings','inventory.opening','初始库存']].filter(row=>permissions.includes(row[3])&&(isMockMode()||!['pending','customers','ledger','correction'].includes(row[0])&&!(row[0]==='statistics'&&state.user.roles?.includes('owner'))));
   if(!isMockMode()&&hasPermission('work_fee.manage'))navigation.push(['sales','客户要货','clipboard','work_fee.manage','要货']);
   if(!isMockMode()&&hasPermission('account.manage'))navigation.push(['technicians','师傅账号','people','account.manage','师傅']);
-  if(!isMockMode()&&permissions.includes('inventory.read'))navigation.push(['task-center','业务中心','tasks','inventory.read','业务']);
+  if(!isMockMode()&&permissions.includes(workspacePermission))navigation.push(['task-center','业务中心','tasks',workspacePermission,'业务']);
   if(!isMockMode()&&permissions.includes('service.read')&&permissions.some(p=>['work_fee.manage','work_fee.report'].includes(p)))
-    navigation.push(['tickets',hasPermission('work_fee.manage')?'售后工单':'我的工单','clipboard','service.read','工单']);
+    navigation.push(['tickets',hasPermission('work_fee.manage')?'服务工单':'我的工单','clipboard','service.read','工单']);
   if(!isMockMode()&&permissions.includes('knowledge.read'))navigation.push(['knowledge','维修知识库','file','knowledge.read','资料']);
   if(!isMockMode()&&state.user.roles?.includes('owner'))navigation.push(['business-report','经营报表','chart','work_fee.manage','经营']);
   const params=new URLSearchParams(location.hash.split('?')[1]);
@@ -293,9 +306,9 @@ function shell(title,subtitle,content,action='',secondary=false){
     inventory:['home','工作台'],customers:['service-search','全部客户'],
     'service-search':(params.has('customer')||params.has('contact'))?['service-search','全部客户']:['home','工作台'],
     knowledge:params.has('id')?['knowledge','资料版本']:['home','工作台'],
-    source:['sources','我的来源'],sources:['home','工作台'],
+    source:['sources','我的来源'],sources:['tickets','工单列表'],
     'service-draft':isMockMode()?['pending','待核对']:draftSource?['source?id='+encodeURIComponent(draftSource),'来源原件']:['sources','我的来源'],
-    'service-detail':['tickets?view=history','历史档案'],'service-agent':['home','工作台'],'service-task':['task-center?kind=service','业务中心'],'work-fee':['work-fees',hasPermission('work_fee.manage')?'工费台账':'我的工费'],'work-fees':['home','工作台'],technicians:['work-fees','工费台账'],
+    'service-detail':['tickets','工单列表'],'service-agent':['home','工作台'],'service-task':['task-center?kind=service','业务中心'],'work-fee':['work-fees',hasPermission('work_fee.manage')?'工费账本':'我的工费'],'work-fees':['home','工作台'],technicians:['work-fees','工费账本'],
     'repair-assistant':['home','工作台'],settings:['home','工作台'],
     'task-center':['home','工作台'],task:['home','工作台'],'deepseek-settings':['home','工作台'],billing:['home','工作台'],'business-report':['home','工作台'],
   };
@@ -314,20 +327,20 @@ function shell(title,subtitle,content,action='',secondary=false){
     (!location.hash.includes('?')&&navigation.some(row=>row[0]===current)&&current!=='customers');
   const showBack=current!=='home'&&(!primary||!!from);
   const returnLink=`<a class="page-back" href="${esc(from?.hash||'#'+returnPath)}">${icon('back')}返回${esc(from?.label||returnLabel)}</a>`;
-  const mobileLinks=isMockMode()?[['pending','待核对','clipboard'],['service-search','售后','file'],['inventory','库存','box']]:
-    state.user.roles?.includes('owner')?[['tickets','售后工单','clipboard'],['work-fees','工费台账','wallet'],['business-report','经营报表','chart']]:
+  const mobileLinks=isMockMode()?[['pending','待核对','clipboard'],['service-search','售后','file'],...(hasPermission('inventory.read')?[['inventory','库存','box']]:[])]:
+    state.user.roles?.includes('owner')?[['tickets','服务工单','clipboard'],['work-fees','工费账本','wallet'],['business-report','经营报表','chart']]:
     [['tickets','我的工单','tasks'],['repair-assistant','维修辅助','wrench'],['work-fees','我的工费','wallet']];
   const formal=!isMockMode();
   const mobileNav=secondary&&!primary?'':`<nav class="mobile-primary" aria-label="手机主导航">${[['home','工作台','home'],...mobileLinks].map(([route,label,symbol])=>`<a href="#${route}" ${current===route?'aria-current="page"':''}>${icon(symbol)}<span>${label}</span></a>`).join('')}${formal?`<button type="button" data-open-finder aria-haspopup="dialog">${icon('grid')}<span>全部</span></button>`:''}</nav>`;
-  const identity=`<div class="identity"><small>${esc(state.user.username)} · 当前已登录</small><button id="logout" type="button">退出登录</button></div>${formal?'<section id="version-info"><strong>版本与更新</strong><br><small></small><p aria-live="polite"></p><button type="button" hidden>检查更新</button></section>':''}`;
+  const identity=`<div class="identity"><small>${esc(state.user.username)} · 当前已登录</small><button id="logout" type="button">退出登录</button></div>`;
   const tonePicker=formal?`<fieldset id="workspace-tone"><legend>页面背景</legend>
     <div>${Object.entries(pageTones).map(([value,label])=>`<label><input type="radio" name="page-tone" value="${value}"><span>${label}</span></label>`).join('')}</div>
   </fieldset>`:`<label class="workspace-tone"><span>背景</span><select id="workspace-tone" data-native-select>${Object.entries(pageTones).map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}</select></label>`;
-  const preferences=`${tonePicker}<div class="view-switch" role="group" aria-label="页面模式"><button id="view-desktop" type="button">电脑端</button><button id="view-mobile" type="button">手机端</button></div>`;
+  const preferences=`${tonePicker}${formal?'<strong class="mode-title" aria-hidden="true">页面模式</strong>':''}<div class="view-switch" role="group" aria-label="页面模式"><button id="view-desktop" type="button">电脑端</button><button id="view-mobile" type="button">手机端</button></div>`;
   const links=businessNavigation(navigation,current,title);
-  const sidebar=formal?'':`<aside class="desktop-sidebar material-ink sidebar-organized" aria-label="电脑端导航"><a class="workspace-brand" href="#inventory">门店助手<small>售后与库存协作</small></a><p class="sidebar-label">门店工作区</p><nav aria-label="业务导航">${links}</nav><div class="sidebar-foot"><strong>${esc(state.user.username)}</strong><span>本机审核环境</span></div></aside>`;
+  const sidebar=formal?'':`<aside class="desktop-sidebar material-ink sidebar-organized" aria-label="电脑端导航"><a class="workspace-brand" href="#home">门店助手<small>售后与库存协作</small></a><p class="sidebar-label">门店工作区</p><nav aria-label="业务导航">${links}</nav><div class="sidebar-foot"><strong>${esc(state.user.username)}</strong><span>本机审核环境</span></div></aside>`;
   const home=formal&&current==='home';
-  const toolbar=formal?storeBar(links,preferences,identity):`<div class="workspace-toolbar"><span class="workspace-location">门店工作区 / ${esc(title)}</span>${preferences}</div>`;
+  const toolbar=formal?storeBar(links,preferences):`<div class="workspace-toolbar"><span class="workspace-location">门店工作区 / ${esc(title)}</span>${preferences}</div>`;
   $('#app').innerHTML=`<div class="workspace${formal?' store-shell':''}" id="workspace">${sidebar}<div class="shell">${toolbar}
     <header class="top material-ink"><div class="bar"><div>${showBack?returnLink:''}<h1>${title}</h1>${home?`<p>${subtitle}</p>`:''}</div>${action}</div>${home?'':`<p>${subtitle}</p>`}${formal?'':identity}</header>
     <main id="main" class="content">${content}</main>${mobileNav}
@@ -365,19 +378,37 @@ function shell(title,subtitle,content,action='',secondary=false){
 }
 function loginPage(){
   document.documentElement.dataset.pageTone=savedPageTone();
-  $('#app').innerHTML=`<main class="login" id="main"><header class="top material-ink"><p>门店内部协作</p><h1>门店助手</h1><p>登录后，核对每一笔库存起点。</p></header><section class="panel"><h2>登录</h2><form id="login-form" class="fields">${field('账号','username','','required autocomplete="username" maxlength="64"')}${field('密码','password','','required autocomplete="current-password" maxlength="256"','password')}<button class="primary" type="submit">登录门店助手</button><p class="muted">${isMockMode()?'仅演示：账号demo-owner，口令demo。请勿输入真实密码。':'每人使用独立账号。首次负责人由本机初始化，当前没有默认密码。'}</p></form></section></main>`;
+  $('#app').innerHTML=`<main class="login" id="main">
+    <header class="top material-ink">
+      <p>门店内部协作</p><h1>${icon('shop')}门店助手</h1><p>登录后，核对每一笔库存起点。</p>
+      ${icon('login-store')}
+    </header>
+    <section class="panel"><h2>登录</h2>
+      <form id="login-form" class="fields">
+        ${field('账号','username','','required autocomplete="username" maxlength="64"')}
+        ${field('密码','password','','required autocomplete="current-password" maxlength="256"','password')}
+        <button class="primary" type="submit">登录门店助手${icon('arrow')}</button>
+        <p class="muted">${isMockMode()?'仅演示：账号demo-owner，口令demo。请勿输入真实密码。':'每人使用独立账号。首次负责人由本机初始化，当前没有默认密码。'}</p>
+      </form>
+    </section>
+  </main>`;
   $('#login-form').onsubmit=async event=>{event.preventDefault();const form=event.target;const button=form.querySelector('button');button.disabled=true;try{state.user=await api('/auth/login','POST',Object.fromEntries(new FormData(form)));form.reset();location.hash='home';}catch(error){notify(error.message);}finally{button.disabled=false;}};
 }
 async function loadCatalog(){[state.warehouses,state.models]=await Promise.all([api('/catalog/warehouses'),api('/catalog/models')]);}
-function reservationRow(row={}){return `<div class="reservation">${select('客户','customer_id',state.customers,row.customer_id)}${field('T0尚未提走数量','remaining_quantity',row.remaining_quantity??'','min="1" step="1" required','number')}${field('留货依据','reservation_basis',row.basis_note||'','required maxlength="1000"')}<button type="button" data-remove>移除此项</button></div>`;}
+function reservationRow(row={}){return `<div class="reservation">${select('客户','customer_id',state.customers,row.customer_id)}${field('还没提走的数量','remaining_quantity',row.remaining_quantity??'','min="1" step="1" required','number')}${field('留货依据','reservation_basis',row.basis_note||'','required maxlength="1000"')}<button type="button" data-remove>移除此项</button></div>`;}
 function openingParams(form){const values=new FormData(form);return {warehouse_id:values.get('warehouse_id')||null,model_id:values.get('model_id')||null,t0:values.get('t0')?values.get('t0')+':00+08:00':null,on_hand:values.get('on_hand')===''?null:Number(values.get('on_hand')),basis_note:values.get('basis_note'),opening_reservations:[...form.querySelectorAll('.reservation')].map(row=>({customer_id:row.querySelector('[name=customer_id]').value,remaining_quantity:Number(row.querySelector('[name=remaining_quantity]').value),basis_note:row.querySelector('[name=reservation_basis]').value}))};}
-function receiptPanel(receipt){return `<div class="state success"><strong>${isMockMode()?'模拟建账完成':'建账已登记'}</strong><p>${isMockMode()?'前端模拟回执，未写入真实台账。':'这是后端保存的正式回执。'}期初库存不计入进货。</p></div>${metrics(receipt.balance)}<p class="muted">T0：${stamp(receipt.t0)}（北京时间）<br>登记时间：${stamp(receipt.registered_at)}</p><div class="receipt-id">原单：${esc(receipt.business_id)}<br>操作：${esc(receipt.operation_id)}<br>操作者：${esc(receipt.actor_id)}</div><div class="actions"><a href="#inventory" class="button primary">查询库存</a><a href="#opening" class="button">新建其他起点</a></div>`;}
+function receiptPanel(receipt){
+  const resume=history.state?.storeView?.from?.hash?.split('?')[0]==='#inbound';
+  return `<div class="state success"><strong>${isMockMode()?'模拟登记完成':'初始库存已登记'}</strong><p>${isMockMode()?'前端模拟回执，未写入真实台账。':'这是后端保存的正式回执。'}原有库存不计入进货统计。</p></div>${metrics(receipt.balance)}<p class="muted">开始记录时间：${stamp(receipt.t0)}（北京时间）<br>登记时间：${stamp(receipt.registered_at)}</p><div class="receipt-id">原单：${esc(receipt.business_id)}<br>操作：${esc(receipt.operation_id)}<br>操作者：${esc(receipt.actor_id)}</div><div class="actions">${resume?'<button class="primary" type="button" id="resume-inbound">继续本次入库</button>':'<a href="#inventory" class="button primary">查询库存</a>'}<a href="#opening" class="button">继续登记</a></div>`;}
 async function openingPage(params){
-  if(!canOpen())throw new Error('只有获授权负责人可办理期初建账。');
+  if(!canOpen())throw new Error('只有获授权负责人可登记初始库存。');
   await loadCatalog();state.customers=await api('/catalog/customers');state.draft=params.get('draft')?await api('/drafts/'+encodeURIComponent(params.get('draft'))):null;
   const item=state.draft;const value=item?.parameters||{warehouse_id:params.get('warehouse'),model_id:params.get('model')};
-  shell('期初建账','核对一个库房、一个型号的起点 · 期初不计进货',`<div class="grid opening-grid"><section class="panel"><p class="step">01 / 核对起点</p><h2>实物与既有留货</h2><form id="opening-form" class="fields"><div class="grid two">${select('库房','warehouse_id',state.warehouses,value.warehouse_id,true)}${select('型号','model_id',state.models,value.model_id,true)}</div>${field('建账生效时刻T0 · 北京时间','t0',localTime(value.t0),'','datetime-local')}${field('T0实物在库（含留给客户但未提走的货）','on_hand',value.on_hand??'','min="0" step="1"','number')}${field('盘点依据与备注','basis_note',value.basis_note||'','maxlength="1000"')}<div><div class="section-head"><h3>T0尚未提走的留货</h3><button type="button" id="add-reservation">${icon('plus')}添加</button></div><p class="muted">逐笔选定客户，仅填建账时剩余量；已提和已取消从0开始。</p><div id="reservations">${(value.opening_reservations||[]).map(reservationRow).join('')}</div><a href="#customers">登记或核对客户资料</a></div><button class="primary" id="save-draft">保存草稿并预览</button></form></section><aside class="panel"><p class="step">02 / 人工确认</p><h2>建账影响</h2><div id="preview"><div class="state">填写并保存草稿后，${isMockMode()?'由前端模拟':'由后端计算'}在库、预留和可售。预览不会锁定库存。</div></div></aside></div>`,'',true);
+  shell('登记初始库存','每个库房和型号分别登记，原有库存不计入进货统计',`<div class="grid opening-grid"><section class="panel"><p class="step">01 / 核对库存</p><h2>原有库存与留货</h2><form id="opening-form" class="fields"><div class="grid two">${select('库房','warehouse_id',state.warehouses,value.warehouse_id,true)}${select('型号','model_id',state.models,value.model_id,true)}</div>${field('开始记录时间（北京时间，补录时可修改）','t0',localTime(item ? value.t0 : new Date()),'','datetime-local')}${field('原有库存（含留给客户但未提走的货）','on_hand',value.on_hand??'','min="0" step="1"','number')}${field('盘点依据与备注（选填）','basis_note',value.basis_note||'','maxlength="1000"')}<div><div class="section-head"><h3>已给客户留货</h3><button type="button" id="add-reservation">${icon('plus')}添加</button></div><p class="muted">只填开始记录时客户还没提走的数量。</p><div id="reservations">${(value.opening_reservations||[]).map(reservationRow).join('')}</div><a href="#customers">登记或核对客户资料</a></div><button class="primary" id="save-draft">保存草稿并预览</button></form></section><aside class="panel"><p class="step">02 / 人工确认</p><h2>库存预览</h2><div id="preview"><div class="state">填写并保存草稿后，${isMockMode()?'由前端模拟':'由后端计算'}在库、预留和可售。预览不会锁定库存。</div></div></aside></div>`,'',true);
   const form=$('#opening-form');let dirty=false;
+  $('#preview').addEventListener('click',event=>{
+    if(event.target.closest('#resume-inbound'))history.back();
+  });
   const markDirty=()=>{dirty=true;$('#preview').innerHTML='<div class="state warning">内容已修改，请重新保存并核对预览。旧版确认不能使用。</div>';};
   form.addEventListener('input',markDirty);form.addEventListener('change',markDirty);
   $('#add-reservation').onclick=()=>{$('#reservations').insertAdjacentHTML('beforeend',reservationRow());markDirty();};
@@ -385,8 +416,14 @@ async function openingPage(params){
   const showPreview=async()=>{
     const row=state.draft;if(!row)return;
     if(row.state==='succeeded'){const operation=await api('/operations/'+row.operation_id);$('#preview').innerHTML=receiptPanel(operation.result);form.querySelectorAll('input,select,button').forEach(x=>x.disabled=true);return;}
-    if(!row.preview){$('#preview').innerHTML=`<div class="state warning">草稿已保存，尚缺：${esc(row.missing_fields.map(x=>({review_required:'补充说明后重新核对',warehouse_id:'库房',model_id:'型号',t0:'T0',on_hand:'实物数量',basis_note:'盘点依据'}[x]||x)).join('、'))}。补齐后重新预览。</div>`;return;}
-    $('#preview').innerHTML=`<div class="state">草稿第${row.version}版 · 尚未建账</div>${metrics(row.preview)}<p><strong>${esc(state.warehouses.find(x=>x.id===row.parameters.warehouse_id)?.name)} · ${esc(state.models.find(x=>x.id===row.parameters.model_id)?.name)}</strong></p><p class="muted">T0：${stamp(row.parameters.t0)}（北京时间）<br>留货${row.parameters.opening_reservations.length}笔，期初不计进货。</p><form id="confirm-form">${check('我已核对T0实物、每笔客户留货及以上数量。')}<button class="primary" type="submit">确认建立起点</button></form><div class="actions"><button type="button" id="verify-operation">按原操作核验结果</button></div>`;
+    if(!row.preview){
+      const labels={review_required:'补充说明后重新核对',warehouse_id:'库房',model_id:'型号',t0:'开始记录时间',on_hand:'实物数量'};
+      const missing=row.missing_fields.filter(key=>key!=='basis_note').map(key=>labels[key]||key);
+      const message=missing.length?'草稿已保存，尚缺：'+missing.join('、')+'。补齐后重新预览。':'备注可留空，请点击「保存草稿并预览」重新核对库存。';
+      $('#preview').innerHTML='<div class="state warning">'+esc(message)+'</div>';
+      return;
+    }
+    $('#preview').innerHTML=`<div class="state">草稿第${row.version}版 · 尚未登记初始库存</div>${metrics(row.preview)}<p><strong>${esc(state.warehouses.find(x=>x.id===row.parameters.warehouse_id)?.name)} · ${esc(state.models.find(x=>x.id===row.parameters.model_id)?.name)}</strong></p><p class="muted">开始记录时间：${stamp(row.parameters.t0)}（北京时间）<br>留货${row.parameters.opening_reservations.length}笔，原有库存不计入进货统计。</p><form id="confirm-form">${check('我已核对开始记录时间、原有库存和客户留货。')}<button class="primary" type="submit">确认登记初始库存</button></form><div class="actions"><button type="button" id="verify-operation">按原操作核验结果</button></div>`;
     const verify=async()=>{const result=await api('/operations/'+row.operation_id);if(result.state==='succeeded'){state.draft.state='succeeded';await showPreview();}else {notify(result.state==='pending'?'此操作仍待人工确认，尚无已提交回执。':'旧操作已失效，请重新保存并预览。'); if(result.state==='pending')$('#confirm-form button').disabled=false;}};
     $('#verify-operation').onclick=()=>verify().catch(error=>notify(error.message));
     $('#confirm-form').onsubmit=async event=>{event.preventDefault();if(dirty)return notify('内容有修改，请重新保存草稿。');const button=event.target.querySelector('button');button.disabled=true;try{const result=await FormState.freezeWhile(form,()=>api('/operations/'+row.operation_id+'/confirm','POST',{draft_id:row.id,draft_version:row.version,parameters:row.parameters}));if(!form.isConnected)return;state.draft.state='succeeded';$('#preview').innerHTML=receiptPanel(result);form.querySelectorAll('input,select,button').forEach(x=>x.disabled=true);}catch(error){notify(error.message);button.disabled=true;}};
@@ -406,6 +443,7 @@ async function render(event){
   try{
     if(!state.user){try{state.user=await api('/auth/me');}catch{loginPage();return;}}
     if(version!==renderVersion)return;
+    if(location.hash.split('?')[0]==='#reconciliation')history.replaceState(history.state,'','#inventory?checks=1');
     trackPage(event);
     const [page,query='']=location.hash.slice(1).split('?');
     if(page==='login'){history.replaceState(null,'','#home');return render();}
@@ -422,7 +460,10 @@ async function render(event){
     else if(!isMockMode()&&page==='tickets')await ticketsPage(new URLSearchParams(query));
     else if(!isMockMode()&&page==='business-report')await businessReportPage(new URLSearchParams(query));
     else if(!isMockMode()&&page==='billing')await billingPage();
-    else if(!isMockMode()&&page==='sources')await sourcesPage(new URLSearchParams(query));else if(!isMockMode()&&page==='source')await sourcePage(new URLSearchParams(query));else if(!isMockMode()&&page==='service-draft')await sourceDraftReviewPage(new URLSearchParams(query));else if(!isMockMode()&&page==='service-search')await archiveSearchPage();else if(!isMockMode()&&page==='service-detail')await archiveHistoryPage(new URLSearchParams(query));else if(!isMockMode()&&page==='work-fees')await workFeesPage();else if(!isMockMode()&&page==='technicians')await technicianAccountsPage();else if(!isMockMode()&&page==='work-fee')await workFeePage(new URLSearchParams(query));else if(!isMockMode()&&page==='deepseek-settings')await agentSettingsPage();else if(!isMockMode()&&page==='task')await agentTaskPage(new URLSearchParams(query));else if(!isMockMode()&&(!page||page==='home'))await agentHomePage();else if(isMockMode()&&(!page||page==='home'))await homePage();else if(isMockMode()&&page==='service-draft')await serviceDraftPage(new URLSearchParams(query));else if(isMockMode()&&page==='service-search')await serviceSearchPage(new URLSearchParams(query));else if(isMockMode()&&page==='service-detail')await serviceDetailPage(new URLSearchParams(query));else if(isMockMode()&&page==='repair-assistant')await repairPage(new URLSearchParams(query));else if(isMockMode()&&page==='settings')await settingsPage();else if(page==='reserved-pickup')await reservationsPage(new URLSearchParams(query));else if(page==='inbound-statistics')await statisticsPage();else if(page==='statistics')await statisticsPage(!isMockMode()&&state.user.roles?.includes('owner'));else if(page==='correction')await correctionPage(new URLSearchParams(query));else if(page==='reconciliation')await reconciliationPage();else if(page==='opening')await openingPage(new URLSearchParams(query));else if(page==='catalog')await catalogPage();else if(page==='inbound')await inboundPage(new URLSearchParams(query));else if(page==='pending')await pendingPage();else if(page==='sales'&&!isMockMode())await salesPage(new URLSearchParams(query));else if(page==='movement')await movementPage(new URLSearchParams(query));else if(page==='reservations')await reservationsPage(new URLSearchParams(query));else if(page==='customers')await customerPage();else if(page==='count')await stockCountPage(new URLSearchParams(query));else if(page==='ledger')await ledgerPage(new URLSearchParams(query));else await inventoryPage();
+    else if(!isMockMode()&&page==='sources')await sourcesPage(new URLSearchParams(query));else if(!isMockMode()&&page==='source')await sourcePage(new URLSearchParams(query));else if(!isMockMode()&&page==='service-draft')await sourceDraftReviewPage(new URLSearchParams(query));else if(!isMockMode()&&page==='service-search')await archiveSearchPage();else if(!isMockMode()&&page==='service-detail')await archiveHistoryPage(new URLSearchParams(query));else if(!isMockMode()&&page==='work-fees')await workFeesPage();else if(!isMockMode()&&page==='technicians')await technicianAccountsPage();else if(!isMockMode()&&page==='work-fee')await workFeePage(new URLSearchParams(query));else if(!isMockMode()&&page==='deepseek-settings')await agentSettingsPage();else if(!isMockMode()&&page==='task'&&hasPermission('inventory.read'))await agentTaskPage(new URLSearchParams(query));else if(!isMockMode()&&(!page||page==='home'))await agentHomePage();else if(isMockMode()&&(!page||page==='home'))await homePage();else if(isMockMode()&&page==='service-draft')await serviceDraftPage(new URLSearchParams(query));else if(isMockMode()&&page==='service-search')await serviceSearchPage(new URLSearchParams(query));else if(isMockMode()&&page==='service-detail')await serviceDetailPage(new URLSearchParams(query));else if(isMockMode()&&page==='repair-assistant')await repairPage(new URLSearchParams(query));else if(isMockMode()&&page==='settings')await settingsPage();else if(!hasPermission('inventory.read')&&!(isMockMode()&&page==='pending')){
+      history.replaceState(history.state,'','#home');
+      return render();
+    }else if(page==='reserved-pickup')await reservationsPage(new URLSearchParams(query));else if(page==='inbound-statistics')await statisticsPage();else if(page==='statistics')await statisticsPage(!isMockMode()&&state.user.roles?.includes('owner'));else if(page==='correction')await correctionPage(new URLSearchParams(query));else if(page==='opening')await openingPage(new URLSearchParams(query));else if(page==='catalog')await catalogPage();else if(page==='inbound')await inboundPage(new URLSearchParams(query));else if(page==='pending')await pendingPage();else if(page==='sales'&&!isMockMode())await salesPage(new URLSearchParams(query));else if(page==='movement')await movementPage(new URLSearchParams(query));else if(page==='reservations')await reservationsPage(new URLSearchParams(query));else if(page==='customers')await customerPage();else if(page==='count')await stockCountPage(new URLSearchParams(query));else if(page==='ledger')await ledgerPage(new URLSearchParams(query));else await inventoryPage();
   }catch(error){if(state.user){shell('页面暂时不可用',isMockMode()?'请核对权限或演示场景':'请核对权限或服务连接',`<section class="panel"><p>${esc(error.message)}</p><div class="actions"><button id="retry-page">重试当前页面</button><a class="button" href="#home">回工作台</a></div></section>`,'',true);$('#retry-page').onclick=render;}notify(error.message);}
   if(version!==renderVersion)return;
   if(typeof FrontendPickers!=='undefined')FrontendPickers.refresh();

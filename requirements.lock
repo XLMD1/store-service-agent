@@ -183,6 +183,8 @@ websockets==17.4
     # via
     #   langgraph-sdk
     #   langsmith
+xlsxwriter==3.3.7
+    # via -r requirements.in
 xxhash==4.0.2
     # via
     #   langgraph

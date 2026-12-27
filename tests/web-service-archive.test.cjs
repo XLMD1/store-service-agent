@@ -21,7 +21,7 @@ function archiveHarness(handler){
     const $=selector=>document.querySelector(selector);
     const state={};
     const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    const shell=(title,subtitle,content)=>$('#main').innerHTML=content;
+    const shell=(title,subtitle,content,action='')=>$('#main').innerHTML=action+content;
     const field=(label,name,value)=>'<label>'+label+'<input name="'+name+'" value="'+esc(value)+'"></label>';
     const icon=name=>'<svg aria-hidden="true" data-icon="'+name+'"></svg>';
     const stamp=value=>value;
@@ -152,6 +152,8 @@ test('客户按实际业务交叉筛选，未开单地址只进全部，历史�
     for(const [view,names] of [['all',['仅登记甲','乙','丙']],['stock',['乙']],['installation',['乙']],['repair',['乙','丙']]]){
       w.location.hash=view==='all'?'service-search':'service-search?view='+view;
       await w.archiveSearchPage();
+      assert.equal(doc.querySelector('#create-customer').textContent.trim(),'新增客户');
+      assert.equal(doc.querySelector('.customer-views [aria-current]').textContent,doc.querySelector('#customer-count').firstChild.textContent.trim());
       assert.equal(doc.querySelector('#stock-search a[href*="view=history"]'),null);
       assert.deepEqual([...doc.querySelectorAll('tbody th .directory-person strong')].map(a=>a.textContent.trim()),names);
     }
@@ -171,10 +173,11 @@ test('archive search keeps same-phone addresses separate in the results table an
       :{items:[contact,{...contact,id:'contact-2',address:'样例小区 202'}],next_offset:50};
   });
   try{
-    w.location.hash='tickets?view=history';
-    await w.archiveSearchPage();
+    let filters={},offset=0;
+    const draw=()=>w.ticketAddressResults(doc.querySelector('main'),filters,offset,false,(q,n)=>{filters=q;offset=n;});
+    await draw();
     assert.equal(calls[0].path,'/service-records/directory');
-    assert.equal(doc.querySelector('.ticket-views [aria-current]').textContent,'历史档案');
+    assert.equal(doc.querySelector('.ticket-history a'),null);
     assert.ok(doc.querySelector('details [name=model]'));
     assert.ok(doc.querySelector('details [name=error_code]'));
     assert.match(doc.querySelector('#service-history-results').textContent,/设备报错/);
@@ -190,7 +193,7 @@ test('archive search keeps same-phone addresses separate in the results table an
     assert.equal(doc.querySelector('#stock-lookup a').hash,'#service-search?reuse=1');
     doc.querySelector('[data-history-next]').click();
     await tick();
-    await w.archiveSearchPage();
+    await draw();
     assert.equal(calls.at(-1).offset,50);
     assert.equal(calls.at(-1).query,contact.phone);
     assert.equal(calls.at(-1).method,'POST');

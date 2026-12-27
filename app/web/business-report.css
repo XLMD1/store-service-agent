@@ -27,11 +27,34 @@
 .br-legend { font-size:14px; margin:10px 0; }
 .br-legend:before,.br-legend span:before { content:''; display:inline-block; width:10px; height:10px; border-radius:2px; background:var(--primary); margin-right:6px; }
 .br-legend span:before,.br-chart i+i { background:#d57528; }
-.br-chart { height:145px; display:flex; align-items:stretch; border-bottom:1px solid var(--line); background:linear-gradient(var(--line) 1px,transparent 1px) 0 0 /100% 50%; }
-.br-chart small { padding-right:6px; }
-.business .br-chart button { flex:1; min-width:0; padding:0; border:0; height:100%; display:flex; align-items:end; gap:3%; background:transparent; justify-content:center; }
-.business .br-chart button:hover { background:var(--primary-soft); }
-.br-chart i { width:min(38%,36px); background:var(--primary); border-radius:3px 3px 0 0; }
+.br-trend { container-type:inline-size; }
+.br-zoom:not([hidden]),.br-pan:not([hidden]) { display:flex; align-items:center; gap:4px; }
+.br-zoom { background:var(--wash); border-radius:12px; padding:3px; }
+.business .br-zoom button,.business .br-pan button { padding:0 8px; min-width:40px; font-size:20px; background:transparent; border:none; color:var(--primary-hover); }
+.business .br-zoom button[aria-pressed] { font-size:14px; }
+.business .br-zoom button[aria-pressed=true] { background:var(--primary); color:white; }
+.br-trend button:disabled { opacity:.38; }
+.br-pan input[type=range] { flex:1; min-width:0; height:40px; margin:0; padding:0; border:none; cursor:ew-resize; accent-color:var(--primary); }
+.br-pan { margin:6px 0; background:var(--wash); border-radius:10px; }
+.br-chart { display:flex; margin:10px 0; font-variant-numeric:tabular-nums; }
+.br-axis { display:flex; flex-direction:column; justify-content:space-between; text-align:right; padding:20px 6px 20px 0; }
+.business .br-chart button {
+  flex:1; min-width:0; padding:0; border:0; display:grid; grid-template-columns:100%; grid-template-rows:28px 140px 28px;
+  align-items:center; background:transparent; color:var(--muted); font-size:12px; font-weight:500; white-space:nowrap
+}
+.business .br-chart button:is(:hover,:focus-visible) { background:var(--primary-soft); color:var(--primary-hover); }
+.br-bars { grid-row:2; height:100%; display:flex; align-items:end; justify-content:center; gap:4%; border-bottom:1px solid var(--line);
+  background:linear-gradient(var(--line) 1px,transparent 1px) 0 0 /100% 50% }
+.br-chart button>span:last-child { grid-row:3; justify-self:center; }
+.br-chart i { width:min(34%,32px); background:var(--primary); border-radius:4px 4px 0 0; }
+.br-values { color:var(--primary-hover); font-size:14px; font-weight:700; overflow:hidden; text-overflow:ellipsis; }
+.br-values em { margin:0 4px; color:var(--muted); font-style:normal; font-weight:400; }
+.br-values b { color:#ad510f; }
+@container (max-width:420px) {
+  .br-trend .br-heading { gap:2px; }
+  .br-trend .br-legend { margin-bottom:4px; }
+  .br-trend #br-window { width:100%; }
+}
 #br-dialog { width:min(520px,94vw); max-height:80dvh; border:none; border-radius:12px; padding:0 20px; color:var(--text); overflow-wrap:anywhere; }
 #br-dialog::backdrop { background:#15263c66; }
 #br-dialog form { position:sticky; top:0; background:white; padding:14px 0; border-bottom:1px solid var(--line); }

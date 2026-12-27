@@ -141,10 +141,7 @@ def test_revocation_blocks_prepared_task_without_disclosing_receipt(application,
         with application.state.sessions.begin() as db:
             row=db.scalar(select(UserRole).where(UserRole.user_id==staff['id']))
             row.role='technician'
-        current=other.get('/api/agent/tasks/'+task['id']).json()
-        assert current['items'][0]['state']=='failed'
-        assert current['items'][0]['draft'] is None
-        assert current['items'][0]['result'] is None
+        assert other.get('/api/agent/tasks/'+task['id']).status_code==403
         assert confirm(other,task['items'][0]['draft']).status_code==403
 
 
@@ -619,7 +616,7 @@ def test_inventory_actions_explain_missing_fields_before_confirmation(applicatio
         'query_reservations': (),
         'query_statistics': ('统计开始日期', '统计结束日期'),
         'query_ledger': ('具体库房', '具体型号'),
-        'inventory_opening': ('建账起点', '实际盘点数量', '期初预留数量', '办理依据'),
+        'inventory_opening': ('建账起点', '实际盘点数量', '期初预留数量'),
         'inventory_inbound': ('具体库房', '具体型号', '本次数量', '实际发生日期'),
         'inventory_outbound': ('具体库房', '具体型号', '本次数量', '实际发生日期'),
         'reservation_create': ('客户及地址', '具体型号', '本次数量', '实际发生日期'),

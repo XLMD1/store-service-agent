@@ -210,3 +210,9 @@ def test_order_deposit_consumed_in_parts(stock):
     post(bill,kind='credit',amount=250,source=goods['id'],day=goods['day'],note='样例退货')
     post(bill,kind='refund',amount=250,method='wechat',source=goods['id'],day=goods['day'],note='样例退款')
     assert client.get(bill).json()['advance']==0
+    data = client.get('/api/billing/period', params=dict(scope='customers', start=goods['day'],
+                      end=goods['day'], person_id=cid)).json()
+    group, = data['orders'][cid]
+    assert group['id'] == order['id']
+    assert (group['gross'], group['credit'], group['applied'], group['due']) == (1999, 250, 1749, 0)
+    assert set(group['ids']) == {e['id'] for e in data['details'][cid]}

@@ -47,10 +47,11 @@ def test_packaged_business_upgrade(recovery_databases, tmp_path):
     assert unpack(Path(os.environ['M5_OLD_SETUP']), old) in ('1.0.3', '1.1.0', '1.2.0')
     assert unpack(Path(os.environ['M5_NEW_SETUP']), new) == '1.3.0'
     for path in ('app/service_records/tickets.py', 'app/web/tickets.js', 'app/web/service-archive.js',
-                 'migrations/versions/0029_sale_orders.py', 'app/sales.py', 'app/activity.py',
+                 'migrations/versions/0029_sale_orders.py', 'migrations/versions/0030_supplier_entries.py',
+                 'app/inventory/suppliers.py', 'app/inventory/purchase_export.py', 'app/sales.py', 'app/activity.py',
                  'app/web/sales.js', 'app/web/sales.css', 'app/service_records/customers.py',
                  'migrations/versions/0028_customer_note.py',
-                 'migrations/versions/0027_billing.py', 'app/billing.py','app/web/billing.js','app/web/billing.css',
+                 'migrations/versions/0027_billing.py', 'app/billing.py','app/billing_export.py','app/web/billing.js','app/web/billing.css',
                  'migrations/versions/0026_customer_links.py', 'app/business_report.py', 'app/business_analysis.py', 'app/web/business-report.js',
                  'app/web/business-report.css', 'app/web/app.js', 'app/web/index.html'):
         assert (new / path).read_bytes() == Path(path).read_bytes()
@@ -76,9 +77,9 @@ seed_sample(create_app(Settings(**config)))
         )).scalars())
     engine.dispose()
     empty = hashlib.sha256(b'[]').hexdigest()
-    expected = dict(before, service_tickets=empty, service_customer_links=empty,billing_entries=empty, sale_orders=empty,
+    expected = dict(before, service_tickets=empty, service_customer_links=empty,billing_entries=empty, sale_orders=empty, supplier_entries=empty,
                     customers=hashlib.sha256(json.dumps(customers, ensure_ascii=False).encode()).hexdigest(),
-                    alembic_version=hashlib.sha256(json.dumps(['{"version_num":"0029_sale_orders"}']).encode()).hexdigest())
+                    alembic_version=hashlib.sha256(json.dumps(['{"version_num":"0030_supplier_entries"}']).encode()).hexdigest())
     backup = tmp_path / 'before.zip'
     manager.create_backup(source, backup)
     runtime(new, source, 'manage.migrate(config)')

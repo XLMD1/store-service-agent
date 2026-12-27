@@ -60,11 +60,25 @@ class FeeItem(Input):
     amount_cents: Cents
 
 
+class Deduction(Input):
+    amount_cents: Cents = Field(gt=0)
+    occurred_on: ActualDay
+    collection_id: UUID | None = None
+
+
+class RequestDeduction(ConfirmedInput):
+    operation_id: UUID
+    version: Version
+    deduction: Deduction
+
+
 class ReportFields(Input):
     worked_on: ActualDay
     result: Description
     items: list[FeeItem] = Field(min_length=1, max_length=20)
     reported_deduction_cents: Cents | None = None
+
+    pending_deduction: Deduction | None = Field(default=None, exclude_if=lambda x: x is None)
 
     @property
     def total(self):
@@ -74,6 +88,10 @@ class ReportFields(Input):
     def bounded_total(self):
         if (self.reported_deduction_cents or 0) > self.total:
             raise ValueError('Reported deduction exceeds claim')
+        pending = self.pending_deduction
+        if pending and (self.reported_deduction_cents or pending.amount_cents > self.total
+                        or pending.occurred_on < self.worked_on):
+            raise ValueError('Invalid deduction')
         if self.total > 100_000_000:
             raise ValueError('Fee total exceeds limit')
         return self
@@ -92,10 +110,17 @@ class JobCreate(ConfirmedInput):
         return values
 
 
+class NotebookWork(Input):
+    kind: Literal['manual']
+    description: Description
+    location: Literal['详见工作内容'] = '详见工作内容'
+    service_record_id: None = None
+
+
 class WorkReport(Input):
     repeat_reason: Description | None = None
     request_id: UUID
-    work: WorkFields
+    work: WorkFields | NotebookWork
     report: ReportFields
 
 
@@ -145,10 +170,21 @@ class CorrectAmount(Input):
     reason: Description
 
 
+class ConfirmDeduction(Input):
+    action: Literal['confirm_deduction']
+    # Omitted by older clients. Keep their stored selection and replay digest.
+    collection_id: UUID | Literal['offline'] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class RejectDeduction(Input):
+    action: Literal['reject_deduction']
+    reason: Description
+
+
 class FeeDecision(ConfirmedInput):
     operation_id: UUID
     version: Version
-    decision: Annotated[Approve | Settle | Reopen | CorrectAmount, Field(discriminator='action')]
+    decision: Annotated[Approve | Settle | Reopen | CorrectAmount | ConfirmDeduction | RejectDeduction, Field(discriminator='action')]
 
 
 class Backfill(ConfirmedInput):

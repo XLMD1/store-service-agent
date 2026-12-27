@@ -1,6 +1,447 @@
 # 门店助手 · 设计资源与页面规范（AI阅读版）
 
-版本 V2.01 · 整理日期 2026-12-20 · 正式页面采用浅色顶栏，业务表单沿用 C 方向。
+版本 V2.71 · 整理日期 2026-12-27 · 正式页面采用浅色顶栏，业务表单沿用 C 方向。
+
+### 核对与结算记录 · work-fee · V2.71
+
+每笔记录独立展示，操作类型用标签区分，实际结算金额加粗，备注用虚线分隔。已核对 8002 静态文件。Edge 隔离样例在 320、390、1024、1440px 验证老板和师傅视图、分笔付款顺序、状态、金额、日期及备注。未做手机真机验收。
+
+[工费账本](http://127.0.0.1:8002/#work-fees) · [电脑记录](qa/fee-history/history-owner-1024.jpg) · [手机记录](qa/fee-history/history-owner-320.jpg)
+
+### 工费结清状态栏 · work-fee · V2.70
+
+结清金额加粗，更多操作默认折叠，窄屏换行。已核对 8002 静态文件。Edge 隔离样例在 320、390、1024、1440px 验证老板与师傅权限差异、展开和撤销原因必填，验证到二次确认，未提交撤销。未做手机真机验收。
+
+[工费账本](http://127.0.0.1:8002/#work-fees) · [电脑结清栏](qa/fee-settled/closed-1024.jpg) · [手机展开](qa/fee-settled/open-390.jpg)
+
+### 工费详情卡片 · work-fee · V2.69
+
+卡片宽度达到 800px 时工作资料和费用分栏，窄卡片按顺序排列。分次付款按笔区分。已核对本机 8002 静态文件与 Edge 隔离样例，老板和师傅在 320、390、1024、1440px 下可查看两笔付款、备注和剩余金额。未做手机真机验收。
+
+[工费账本](http://127.0.0.1:8002/#work-fees) · [电脑分栏](qa/fee-statement/paid-owner-1440.jpg) · [手机明细](qa/fee-statement/paid-owner-390.jpg) · [师傅窄屏](qa/fee-statement/paid-worker-320.jpg)
+
+### 工费账本与详情 · work-fees / work-fee · V2.68
+
+已核对 8002 样式。白底分单，琥珀色待核对、蓝色待结算。明细原位展开，金额分行对齐，剩余金额加粗。Edge 隔离样例在 320、390、1024、1440px 检查老板与师傅视图及横向溢出。未做手机真机验收。
+
+[工费账本](http://127.0.0.1:8002/#work-fees) · [手机列表](qa/fee-contrast/all-390.jpg) · [展开明细](qa/fee-contrast/review-open-390.jpg) · [电脑核对](qa/fee-contrast/audit-1440.jpg) · [师傅端](qa/fee-contrast/worker-320.jpg) · [查看详情](qa/fee-contrast/worker-review-390.jpg) · [工费明细](qa/fee-contrast/worker-detail-390.jpg)
+
+### 趋势图类型切换 · home · V2.67
+
+已核对本机 8002 脚本和样式。Edge 隔离样例在 320、390、1024、1440px 验证按钮高度、左右键焦点与选中状态、缩放位置保留及每日明细。窄屏保留文字，减少动态效果时关闭滑动过渡。未做手机真机验收。
+
+[工作台](http://127.0.0.1:8002/#home) · [电脑折线图](qa/btn-trend/week-1440.jpg) · [窄屏切换](qa/btn-trend/week-320.jpg) · [手机柱形图](qa/btn-trend/bar-390.jpg)
+
+### 工作台图表类型 · home · V2.66
+
+已核对本机 8002 样式和脚本。Edge 隔离样例在 320、390、1024、1440px 验证默认柱形图、折线切换、近 7 天和近 30 天、缩放后保留日期位置、逐日明细与师傅权限。未做手机真机验收。
+
+[工作台](http://127.0.0.1:8002/#home) · [电脑折线图](qa/line-trend/week-1440.jpg) · [手机折线图](qa/line-trend/week-320.jpg) · [手机柱形图](qa/line-trend/bar-390.jpg) · [手机折线缩放](qa/line-trend/zoom-390.jpg)
+
+### 工作台进出库趋势 · home · V2.65
+
+本机 8002 已核对脚本和样式。Edge 隔离样例在 320、390、1024、1440px 验证老板切换近 7 天与近 30 天、全期、放大缩小、逐日箭头、滑块起点、预留提货明细与核对原单入口。师傅端未显示库存图。经营报表趋势同步回归，未做手机真机验收。
+
+[工作台](http://127.0.0.1:8002/#home) · [电脑近七天](qa/home-trend/week-1440.jpg) · [手机逐日](qa/home-trend/zoom-390.jpg) · [窄屏缩放](qa/home-trend/zoom-320.jpg) · [手机原单明细](qa/home-trend/detail-390.jpg)
+
+### 库存趋势缩放 · business-report · V2.64
+
+本机 8002 已核对脚本和样式。Edge 隔离样例在 320、390、1024、1440px 验证 42 天概览、放大缩小、逐日切换、滑动至区间起点、单日查询和原单明细。全期超过 31 天沿用分组，放大后按已有单据的有效数量逐日统计，出库含预留提货。未做手机真机验收。
+
+[本月经营报表](http://127.0.0.1:8002/#business-report?period=month) · [电脑逐日](qa/trend-theme/daily-1440.jpg) · [手机逐日](qa/trend-theme/daily-390.jpg) · [手机放大](qa/trend-theme/zoom-390.jpg) · [全期概览](qa/trend-theme/all-320.jpg)
+
+### 留货、统计与资料设置 · V2.63
+
+本机 8002 已核对样式。Edge 隔离样例比对改版前后页面标题、控件类型、名称和必填状态，老板端 16 个视图各测 320、390、768、1024、1440px，师傅端维修资料、历史导入各测 390 和 1440px。核对留货查询、展开资料、账号、库房和切换自定义日期，未见页面横向溢出。未做手机真机或全部业务写入验收。
+
+- m1-reservations · [留货管理](http://127.0.0.1:8002/#reservations) · [1440](qa/remaining-theme/reservations-1440.jpg) · [390](qa/remaining-theme/reservations-390.jpg)
+- movement · [单品留货](http://127.0.0.1:8002/#movement?kind=reservation_create&single=1) · [1440](qa/remaining-theme/movement-1440.jpg) · [390](qa/remaining-theme/movement-390.jpg)
+- m1-opening · [登记初始库存](http://127.0.0.1:8002/#opening) · [1440](qa/remaining-theme/opening-1440.jpg) · [390](qa/remaining-theme/opening-390.jpg)
+- m1-correction · [原单数量更正](http://127.0.0.1:8002/#correction) · [1440](qa/remaining-theme/correction-1440.jpg) · [390](qa/remaining-theme/correction-390.jpg)
+- billing · [客户对账](http://127.0.0.1:8002/#billing) · [1440](qa/remaining-theme/billing-1440.jpg) · [390](qa/remaining-theme/billing-390.jpg)
+- billing · [工费对账](http://127.0.0.1:8002/#billing?view=workers) · [1440](qa/remaining-theme/billing-workers-1440.jpg) · [390](qa/remaining-theme/billing-workers-390.jpg)
+- billing · [供货商对账](http://127.0.0.1:8002/#billing?view=suppliers) · [1440](qa/remaining-theme/billing-suppliers-1440.jpg) · [390](qa/remaining-theme/billing-suppliers-390.jpg)
+- business-report · [经营概览](http://127.0.0.1:8002/#business-report) · [1440](qa/remaining-theme/business-report-1440.jpg) · [390](qa/remaining-theme/business-report-390.jpg)
+- m1-statistics · [进货分析](http://127.0.0.1:8002/#business-report?view=stock) · [1440](qa/remaining-theme/business-report-stock-1440.jpg) · [390](qa/remaining-theme/business-report-stock-390.jpg)
+- knowledge · [维修资料](http://127.0.0.1:8002/#knowledge) · [1440](qa/remaining-theme/knowledge-1440.jpg) · [390](qa/remaining-theme/knowledge-390.jpg)
+- sources · [导入历史资料](http://127.0.0.1:8002/#sources) · [1440](qa/remaining-theme/sources-1440.jpg) · [390](qa/remaining-theme/sources-390.jpg)
+- technicians · [师傅账号](http://127.0.0.1:8002/#technicians) · [1440](qa/remaining-theme/technicians-1440.jpg) · [390](qa/remaining-theme/technicians-390.jpg)
+- m1-catalog · [库房与型号](http://127.0.0.1:8002/#catalog) · [1440](qa/remaining-theme/catalog-1440.jpg) · [390](qa/remaining-theme/catalog-390.jpg)
+- deepseek-settings · [DeepSeek 设置](http://127.0.0.1:8002/#deepseek-settings) · [1440](qa/remaining-theme/deepseek-settings-1440.jpg) · [390](qa/remaining-theme/deepseek-settings-390.jpg)
+
+### 客户要货 · sales · V2.62
+
+本机 8002 样式已核对。Edge 隔离样例在 320、390、1024、1440px 核对商品与配件增删、可售数量、整单优惠和两种确认弹窗，分别提交留货或直接出库并打开要货单详情，未见横向溢出。未做手机真机验收。
+
+[客户要货](http://127.0.0.1:8002/#sales) · [电脑混合开单](qa/sales-theme/mixed-1440.jpg) · [手机商品清单](qa/sales-theme/mixed-320.jpg) · [手机合计](qa/sales-theme/total-390.jpg) · [手机留货确认](qa/sales-theme/reserve-320.jpg) · [电脑直接出库](qa/sales-theme/direct-1440.jpg)
+
+### 出库 · m1-outbound / m1-pickup · V2.61
+
+已在本机 8002 核对样式与脚本。Edge 隔离样例在 320、390、1024、1440px 核对出库方式切换、型号选择、改量后原预览失效、普通出库记账回执和预留查询、提货弹窗打开，未见横向溢出。未做手机真机验收。
+
+[普通出库](http://127.0.0.1:8002/#movement?kind=inventory_outbound) · [预留提货](http://127.0.0.1:8002/#movement?kind=reservation_pickup) · [电脑核对](qa/outbound-theme/preview-1440.jpg) · [手机填单](qa/outbound-theme/form-390.jpg) · [手机核对](qa/outbound-theme/preview-320.jpg) · [预留提货查询](qa/outbound-theme/pickup-390.jpg)
+
+### 入库登记 · inbound · V2.60
+
+已在本机 8002 核对样式与脚本。供货方、单价和货款集中展示，预览突出确认后预计数量。Edge 隔离样例在 320、390、1024、1440px 核对长型号列表、初始库存入口返回、具体时间切换、货款联动、草稿修改后重新预览、确认入库和回执。未做手机真机验收。
+
+[入库登记](http://127.0.0.1:8002/#inbound) · [电脑填写与核对](qa/inbound-theme/inbound-1440.jpg) · [手机填单](qa/inbound-theme/inbound-390.jpg) · [长型号选择](qa/inbound-theme/models-390.jpg) · [手机核对](qa/inbound-theme/preview-320.jpg) · [入库回执](qa/inbound-theme/receipt-390.jpg)
+
+### 库存中心 · inventory / ledger / count · V2.59
+
+已在本机 8002 核对页面引用和样式。三页统一选中样式，手机按型号分卡，流水分列在库和预留变化，盘点突出差异。Edge 在 320、390、1024、1440px 使用隔离样例验证库存合计、型号筛选、异常明细及重查恢复、流水原单、快捷日期与盘点预览。未提交盘点调整，未做手机真机验收。
+
+[库存总览](http://127.0.0.1:8002/#inventory) · [库存流水](http://127.0.0.1:8002/#ledger) · [库存盘点](http://127.0.0.1:8002/#count) · [电脑总览](qa/inventory-theme/normal-1440.jpg) · [手机型号明细](qa/inventory-theme/list-390.jpg) · [异常核对](qa/inventory-theme/issue-1024.jpg) · [流水筛选](qa/inventory-theme/ledger-320.jpg) · [查看原单](qa/inventory-theme/event-390.jpg) · [手机盘点](qa/inventory-theme/count-390.jpg) · [盘点预览](qa/inventory-theme/preview-1440.jpg)
+
+### 工费账本 · work-fees / work-fee · V2.58
+
+已在本机 8002 核对样式与脚本。账本区分页面切换与状态筛选，突出待付金额、自扣待核对和逐单明细。Edge 隔离样例在 320、390、1024、1440px 核对老板与师傅视图、批量选择、无工单记工表单、分项合计和结算明细。1440px 样例申报 750 元，核对自扣 200 元后剩余待付 550 元。未做手机真机验收。
+
+[工费账本](http://127.0.0.1:8002/#work-fees) · [电脑账本](qa/ledger-theme/start-owner-1440.jpg) · [手机批量核对](qa/ledger-theme/review-open-390.jpg) · [师傅申报](qa/ledger-theme/sheet-320.jpg) · [无工单记工](qa/ledger-theme/manual-390.jpg) · [自扣审核](qa/ledger-theme/audit-1440.jpg) · [待结算明细](qa/ledger-theme/payment-390.jpg)
+
+### 维修辅助 · repair-assistant · V2.57
+
+已在本机 8002 核对样式与脚本。电脑端左侧查询、右侧阅读，手机端按顺序排列。厂家处理建议与故障说明分别列出，保留原页引用。Edge 在 320、390、1024、1440px 用隔离样例说明书和模拟答复核对老板及师傅查询、预览、追问、反馈入口、切换型号清空结果和老板查看评测反馈。未做手机真机或在线模型验收。
+
+[维修辅助](http://127.0.0.1:8002/#repair-assistant) · [手机查询](qa/repair-theme/start-owner-390.jpg) · [电脑维修依据](qa/repair-theme/answer-owner-1440.jpg) · [师傅维修依据](qa/repair-theme/answer-worker-320.jpg) · [补充追问](qa/repair-theme/follow-worker-390.jpg) · [原页预览](qa/repair-theme/reader-owner-1024.jpg)
+
+### 服务工单 · tickets · V2.56
+
+已在本机 8002 核对页面引用和样式。列表与日历沿用业务中心的选中样式，手机工单分卡显示。Edge 隔离样例在 320、390、1024、1440px 验证老板和师傅的状态筛选、日历选日、重置、详情及未完成表单展开，核对老板新建安装和维修页面。未做手机真机验收。
+
+[服务工单](http://127.0.0.1:8002/#tickets) · [电脑工单](qa/tickets-theme/owner-1440.jpg) · [手机工单](qa/tickets-theme/rows-owner-390.jpg) · [日历](qa/tickets-theme/calendar-owner-390.jpg) · [师傅详情](qa/tickets-theme/detail-worker-320.jpg) · [新建维修](qa/tickets-theme/repair-1440.jpg) · [新建安装](qa/tickets-theme/installation-390.jpg)
+
+### 客户管理 · service-search · V2.55
+
+已在本机 8002 核对样式和脚本。新增客户移至页头，六类客户在电脑上横排、手机上分两行。详情页分开显示资料编辑与业务入口。Edge 隔离样例在 320、390、1024、1440px 核对搜索重置、维修分类、详情、新增与编辑弹窗、归档和恢复。未做手机真机验收。
+
+[客户管理](http://127.0.0.1:8002/#service-search) · [电脑客户列表](qa/directory-theme/list-1440.jpg) · [手机客户列表](qa/directory-theme/list-390.jpg) · [客户详情](qa/directory-theme/profile-390.jpg) · [新增客户](qa/directory-theme/create-320.jpg) · [已归档客户](qa/directory-theme/archived-1024.jpg)
+
+### 业务中心 · task-center / m1-pending · V2.54
+
+已在本机 8002 核对样式和脚本。三类入口沿用工作台选中样式，业务记录按类别显示图标，金额突出，时间和经办人放在摘要下方。日期、任务筛选和草稿沿用原权限与内容。Edge 隔离样例在 320、390、1024、1440px 核对老板和师傅视图、日期切换、原单跳转返回、智能任务筛选和老板待处理草稿。未做手机真机验收。
+
+[业务中心](http://127.0.0.1:8002/#task-center) · [电脑业务记录](qa/center-theme/owner-1440.jpg) · [手机业务记录](qa/center-theme/owner-390.jpg) · [选日期](qa/center-theme/calendar-390.jpg) · [智能任务](qa/center-theme/tasks-1024.jpg) · [待处理草稿](qa/center-theme/pending-320.jpg)
+
+### 工作台 · home · V2.53
+
+已在本机 8002 核对样式和脚本。概况卡按图标配色，板块标题与趋势选择沿用松石绿，待办数量大于零时用琥珀色突出。师傅手机端上门地址可换行，状态另起一行。Edge 隔离样例在 320、390、1024、1440px 核对老板和师傅工作台、趋势切换、更多操作、新建任务弹窗、最近业务、待办筛选、今日安排与工单跳转。未做手机真机验收。
+
+[工作台](http://127.0.0.1:8002/#home) · [老板电脑](qa/home-theme/home-owner-1440.jpg) · [老板手机](qa/home-theme/home-owner-390.jpg) · [师傅电脑](qa/home-theme/home-worker-1440.jpg) · [师傅手机](qa/home-theme/home-worker-320.jpg)
+
+### 登录页 · m1-login · V2.52
+
+已在本机 8002 核对脚本、样式和图标。宽屏左侧展示标识与本地门店插画，右侧登录，780px 及以下保留单列表单。原文字、必填、自动填充属性和认证流程不变。Edge 隔离样例在 320、390、768、800、1024、1440px 下核对老板和师傅登录、必填校验、Tab 和回车，390px 验证错误密码后重试。未做手机真机验收。
+
+[登录](http://127.0.0.1:8002/#login) · [登录 1440](qa/login-theme/login-owner-1440.jpg) · [登录 390](qa/login-theme/login-owner-390.jpg) · [登录 320](qa/login-theme/login-owner-320.jpg)
+
+### 头像菜单 · shell / workbench-preferences · V2.51
+
+已在本机 8002 核对样式和脚本。顶部显示账号、登录状态和退出入口，下方依次为页面背景、页面模式、版本与更新。Edge 隔离样例在 320、390、1024、1440px 核对老板及师傅菜单、背景与模式切换、Esc 和退出登录。长更新说明与下载入口使用模拟内容，未下载或安装更新，未做手机真机验收。
+
+[工作台](http://127.0.0.1:8002/#home) · [电脑账号菜单](qa/account-panel/menu-owner-1440.jpg) · [手机账号菜单](qa/account-panel/menu-owner-390.jpg) · [师傅账号菜单](qa/account-panel/menu-worker-390.jpg)
+
+### 电脑搜索功能 · shell / function-finder · V2.50
+
+已在本机 8002 核对样式。电脑搜索弹窗保留三列，采用手机端的分类标记和当前页高亮，搜索框固定在列表上方。Edge 隔离样例在 1024×720、1366×768、1799×974 下核对老板和师傅入口、Ctrl+K、方向键、回车、Esc、搜索和工单跳转，手机布局回归通过。
+
+[工作台](http://127.0.0.1:8002/#home) · [老板搜索](qa/finder-desktop/home-owner-1366.jpg) · [师傅搜索](qa/finder-desktop/tickets-worker-1024.jpg)
+
+### 手机全部功能 · shell / function-finder · V2.49
+
+已在本机 8002 核对样式和脚本。底栏「全部」沿用原分组和权限，双列展示入口，当前页松石绿底白字。搜索框与关闭按钮固定在列表上方。Edge 隔离样例在 320、390、430、768px 下核对老板与师傅入口、滚动重开、搜索、空结果和工单跳转，未做手机真机验收。
+
+[工作台](http://127.0.0.1:8002/#home) · [老板菜单](qa/finder-mobile/home-owner-390.jpg) · [师傅菜单](qa/finder-mobile/tickets-worker-390.jpg)
+
+### 手机底栏选中状态 · shell / home · V2.48
+
+已在本机 8002 核对样式。沿用五栏布局，当前页使用与顶栏一致的松石绿底、白色图标和加粗白字，按下其他入口显示浅绿反馈。Edge 隔离样例核对老板和师傅在 320、390、430px 下的栏目切换、选中状态和「全部」入口，无横向溢出。未做手机真机验收。
+
+[工作台](http://127.0.0.1:8002/#home) · [老板工作台](qa/nav-mobile/0-owner-390.jpg) · [师傅工单](qa/nav-mobile/1-worker-320.jpg)
+
+### 顶栏选中状态 · shell / home · V2.47
+
+已实现。当前栏目采用松石绿底白字，其他栏目悬停或展开时显示浅绿底，子菜单当前项增加左侧标记。Edge 隔离样例已核对老板和师傅在 1024、1440、1799px 下切换至服务工单，390px 下沿用手机导航。未做真机验收。
+
+[工作台](http://127.0.0.1:8002/#home) · [工作台选中](qa/nav-current/home-owner-1440.jpg) · [老板菜单](qa/nav-current/menu-owner-1024.jpg) · [师傅菜单](qa/nav-current/menu-worker-1440.jpg)
+
+### 客户归档与恢复 · service-search · V2.46
+
+已实现。无关联业务的客户可删除。已有历史的客户可在处理完待办和账款后归档，归档期间保留历史，从已归档客户进入详情可恢复。Edge 隔离样例已核对 1440、390px 下的归档确认、列表、历史账单和恢复流程，未做手机真机验收。
+
+[已归档客户](http://127.0.0.1:8002/#service-search?view=archived) · [电脑列表](qa/customer-archive/archived-1440.jpg) · [电脑详情](qa/customer-archive/restore-1440.jpg) · [手机列表](qa/customer-archive/archived-390.jpg) · [手机详情](qa/customer-archive/restore-390.jpg)
+
+### 库存总览与型号明细 · inventory · V2.45
+
+已实现。全店核对和查询范围分开展示，库房合计前置，电脑端按列比较，手机端分行展示。未登记型号不计入合计。Edge 隔离样例在 320、390、1024、1440px 下核对多型号合计、按型号查询、异常检查和无横向溢出，未做手机真机验收。
+
+[库存总览](http://127.0.0.1:8002/#inventory) · [电脑总览](qa/inventory-overview/normal-1440.jpg) · [手机总览](qa/inventory-overview/normal-390.jpg) · [手机明细](qa/inventory-overview/list-390.jpg) · [单型号及异常](qa/inventory-overview/issue-1024.jpg)
+
+### 库存总览自动检查 · inventory / reconciliation · V2.44
+
+已实现。取消独立账面核对页面，旧链接转到库存总览。具备库存更正权限的账号可查看全店核对时间、异常和未登记情况。后台每 5 分钟检查，进入总览或点击重新检查时实时核对，不修改库存。Edge 隔离样例验证 390px、1440px 下正常、异常明细及重查恢复，手机真机未验收。
+
+[库存总览](http://127.0.0.1:8002/#inventory) · [正常1440px](qa/stock-health/normal-1440.jpg) · [异常1440px](qa/stock-health/issue-1440.jpg) · [正常390px](qa/stock-health/normal-390.jpg) · [异常390px](qa/stock-health/issue-390.jpg)
+
+### 提货数量步长 · m1-reservations / sales · V2.43
+
+已实现。按个、件、台等计数且待提量为整数时，提货箭头每次增减 1。按米等计量及已有小数余量保留三位小数。Edge 隔离样例在 390px 下验证增压泵从 2 个减至 1 个，货款同步更新。
+
+[留货管理](http://127.0.0.1:8002/#reservations) · [提货样例](qa/pickup-step/step-390.jpg)
+
+### 统一提货表单 · m1-reservations / sales · V2.42
+
+已实现。要货单与普通留货共用商品、提货日期与依据、收款和核对区。要货单原价只读，普通留货可填单价。Edge 隔离样例核对 390px 和 1440px 布局、部分提货、预付抵扣及连续提交，未做手机真机验收。
+
+[留货管理](http://127.0.0.1:8002/#reservations) · [要货单1440px](qa/same-pickup/sale-1440.jpg) · [普通留货1440px](qa/same-pickup/pickup-1440.jpg) · [要货单390px](qa/same-pickup/sale-390.jpg) · [普通留货390px](qa/same-pickup/pickup-390.jpg)
+
+### 留货弹窗提货 · m1-reservations · V2.41
+
+已实现。普通留货在弹窗内核对数量、日期和提货依据，有记账权限时填写单价及实收，核对库存后确认。要货单沿用原报价和预付抵扣。Edge 隔离样例已核对 390px 和 1440px 布局、部分提货与全提，未做手机真机验收。
+
+[留货管理](http://127.0.0.1:8002/#reservations) · [电脑](qa/pickup-dialog/pickup-1440.jpg) · [手机](qa/pickup-dialog/pickup-390.jpg)
+
+### 留货卡片分隔 · m1-reservations · V2.40
+
+已实现。单品留货和要货单采用统一外框、左侧色条和 20px 间距，商品表格使用浅色分隔线。Edge 隔离样例在 390px 和 1440px 下核对混合列表与提货入口，未做手机真机验收。
+
+[留货管理](http://127.0.0.1:8002/#reservations) · [电脑](qa/card-borders/holds-1440.jpg) · [手机](qa/card-borders/holds-390.jpg)
+
+### 统一留货卡片 · m1-reservations / sales · V2.39
+
+已实现。单品留货和要货单共用标题、商品及操作布局。单品不显示价格，库存商品可查对应流水。Edge 隔离样例在 390px 和 1440px 下核对混合列表、部分提货、已取消筛选与提货入口，未做手机真机验收。
+
+[留货管理](http://127.0.0.1:8002/#reservations) · [电脑](qa/unified-holds/holds-1440.jpg) · [手机](qa/unified-holds/holds-390.jpg)
+
+### 留货价格展示 · m1-reservations / sales · V2.38
+
+已实现。商品行只列原价小计，底部汇总商品总价、整单优惠和优惠后总价。无优惠时只列商品总价。Edge 隔离样例核对 390px 和 1440px 布局、全单和部分提货金额，未做手机真机验收。
+
+[留货管理](http://127.0.0.1:8002/#reservations) · [电脑](qa/sale-prices/holds-1440.jpg) · [手机](qa/sale-prices/holds-390.jpg)
+
+### 留货管理 · m1-reservations / sales · V2.37
+
+已实现。多商品卡片分区显示客户、商品待提量、报价和预付款。Edge 隔离样例核对 390px 和 1440px 布局，验证提货和取消弹窗、要货单详情及客户详情，未做手机真机验收。
+
+[留货管理](http://127.0.0.1:8002/#reservations) · [电脑](qa/sale-holds/holds-1440.jpg) · [手机](qa/sale-holds/holds-390.jpg)
+
+### 客户对账业务筛选 · billing?view=customers · V2.36
+
+已实现。点击全部业务、要货货款、安装收费或维修收费自动查询，按当前业务、客户及日期导出。Edge 隔离样例已核对 390px 和 1440px 布局、切换及下载链接，未做手机真机验收。
+
+[客户对账](http://127.0.0.1:8002/#billing?view=customers) · [电脑](qa/customer-business/goods-1440.jpg) · [手机](qa/customer-business/goods-390.jpg)
+
+### 客户对账逐单明细 · billing?view=customers · V2.35
+
+已实现。按原单展示截至结束日的金额，展开查看期间账目。合并收款只列一次，可按关联单号跳转核对。Edge 隔离样例已核对 390px 和 1440px 布局、同名商品分单、合并收款和关联跳转，未做手机真机验收。
+
+[客户对账](http://127.0.0.1:8002/#billing?view=customers) · [电脑](qa/customer-orders/customers-1440.jpg) · [手机](qa/customer-orders/customers-390.jpg)
+
+### 工费对账逐单明细 · billing?view=workers · V2.34
+
+已实现。按工费单号归组，展开查看本期确认、自扣和门店付款。往期单展示此前未付。Edge 隔离样例已核对 390px 和 1440px 布局、原工单和跨月分次付款。已验证筛选日期及师傅后，审核与结算、汇总与导出可双向切换。未做手机真机验收。
+
+[工费对账](http://127.0.0.1:8002/#billing?view=workers) · [电脑](qa/fee-orders/workers-1440.jpg) · [手机](qa/fee-orders/workers-390.jpg)
+
+### 供货商对账 · billing?view=suppliers · V2.33
+
+已实现。指定入库开始日期后显示此前欠供货商金额及截止日期，Excel 汇总同步。Edge 隔离样例已核对 390px 和 1440px 布局、跨月、跨年、闰日切换、供货商选择和重置，未做手机真机验收。
+
+[供货商对账](http://127.0.0.1:8002/#billing?view=suppliers) · [电脑](qa/supplier-cutoff/selected-1440.jpg) · [手机](qa/supplier-cutoff/selected-390.jpg)
+
+### 客户对账 · billing?view=customers · V2.32
+
+已实现。此前客户欠款下方显示查询开始日前一天，Excel 汇总同步说明，负数表示客户有余额。Edge 隔离样例已核对 390px 和 1440px 的跨月、跨年和闰日切换，未做手机真机验收。
+
+[客户对账](http://127.0.0.1:8002/#billing?view=customers) · [电脑](qa/customer-cutoff/customers-1440.jpg) · [手机](qa/customer-cutoff/customers-390.jpg)
+
+### 工费对账 · billing?view=workers · V2.31
+
+已实现。此前欠师傅下方标注查询开始日前一天，Excel 汇总同步说明。Edge 隔离样例已核对 390px 和 1440px 的跨月、跨年及闰日切换，未做手机真机验收。
+
+[工费对账](http://127.0.0.1:8002/#billing?view=workers) · [电脑](qa/fee-cutoff/workers-1440.jpg) · [手机](qa/fee-cutoff/workers-390.jpg)
+
+### 工费结清与撤销 · work-fee / fee-reopen · V2.30
+
+已实现。已付、已扣及混合结清后隐藏处理表单和「添加同单师傅」，老板从更多操作撤销最近一笔，填写原因后再确认。Edge 隔离样例在 1440px 核对单笔撤销，在 390px 核对分次付款及取消操作，撤销仅恢复最后一笔的待付金额。390px、1440px 已核对待付时可添加、结清后隐藏、撤销后恢复。未做手机真机验收。
+
+[工费账本](http://127.0.0.1:8002/#work-fees) · [电脑结清提示](qa/fee-closed/closed-1440.jpg) · [手机结清提示](qa/fee-closed/closed-390.jpg) · [手机二次确认](qa/fee-reopen/confirm-390.jpg)
+
+### 未自扣工费付款 · work-fee / fee-decision · V2.28
+
+已实现。未自扣时直接显示核定工费和还需支付，不提供自扣选项。更多操作按结算情况提供更正或撤销。Edge 隔离样例核定 80 元，1440px 全付后结清，390px 付款 30 元后剩余 50 元。未做手机真机验收。
+
+[待结算](http://127.0.0.1:8002/#work-fees?state=payable) · [电脑](qa/no-deduction/pay-1440.jpg) · [手机](qa/no-deduction/pay-390.jpg)
+
+### 部分自扣后的余款结算 · work-fee / fee-decision · V2.27
+
+已实现。已确认部分自扣且无新申请时，默认登记门店付款，更多操作可补记再次自扣或撤销最近结算。Edge 隔离样例中核定 80 元、已扣 40 元，1440px 登记付款 40 元后结清，390px 另测追加自扣 10 元后剩余 30 元。未做手机真机验收。
+
+[待结算](http://127.0.0.1:8002/#work-fees?state=payable) · [登记余款](qa/partial-fee/pay-1440.jpg) · [补记自扣](qa/partial-fee/again-390.jpg)
+
+### 工费账本 · work-fees / fee-results · V2.26
+
+已实现。每笔工费单独展示状态、工作、师傅与金额，批量勾选高亮。Edge 隔离样例已核对 390px、1440px 的全部记录、待核对、待结算和展开明细，未做手机真机验收。
+
+[工费账本](http://127.0.0.1:8002/#work-fees) · [全部记录](qa/fee-cards/all-1440.jpg) · [待核对](qa/fee-cards/review-1440.jpg) · [手机批量核对](qa/fee-cards/review-open-390.jpg) · [手机待结算](qa/fee-cards/payable-open-390.jpg)
+
+### 工费明细 · work-fee / fee-overview · V2.25
+
+已实现。工作内容与状态并列，工单按派工记录展示上门日期，档案编号折叠，待付金额突出显示。Edge 隔离样例验证师傅申报、老板核对及自扣计算，未做手机真机验收。
+
+[工费账本](http://127.0.0.1:8002/#work-fees) · [师傅手机](qa/fee-detail/detail-390.jpg) · [老板电脑](qa/fee-detail/owner-1440.jpg)
+
+### 工作台最近业务 · home / daily-recent · V2.24
+
+已实现。分类图标搭配加粗操作名，摘要在下方，经办人与时间靠右。保留原单跳转。Edge 隔离样例已检查师傅 390px、1440px 和老板 1440px，无横向溢出，样例标题均为一行。未做手机真机验收。
+
+[工作台](http://127.0.0.1:8002/#home) · [师傅手机](qa/recent-ui/worker-390.jpg) · [师傅电脑](qa/recent-ui/worker-1440.jpg) · [老板电脑](qa/recent-ui/owner-1440.jpg)
+
+### 师傅工作台与业务中心 · home / task-center · V2.23
+
+已实现。师傅只显示服务相关入口，库存旧链接返回工作台。Edge 隔离样例在 390px 和 1440px 核对师傅工作台、业务中心、工单、维修辅助和工费，1440px 核对老板库存入口。未做手机真机验收。
+
+[工作台](http://127.0.0.1:8002/#home) · [业务中心](http://127.0.0.1:8002/#task-center) · [师傅手机](qa/tech-access/home-390.jpg) · [师傅电脑](qa/tech-access/home-1440.jpg)
+
+### 师傅自扣与老板核对代收款 · work-fees / work-fee · V2.22
+
+已实现。师傅自扣只填金额和日期，老板确认时选择本人可用代收款或线下扣取。无符合条件的记录时显示线下扣取提示。Edge 隔离样例在 390px 申报自扣 200 元，1440px 关联原代收 300 元并核对剩余工费 550 元。未做手机真机验收。
+
+[工费审核](http://127.0.0.1:8002/#work-fees?state=review) · [worker-390](qa/fee-link/worker-390.jpg) · [owner-1440](qa/fee-link/owner-1440.jpg)
+
+### 师傅自填工费表 · work-fees / work-fee · V2.21
+
+已实现。派工申报、无工单记工和修改申报统一使用收费项目与金额表格，表尾合计，自扣单列。每行填该项总金额，历史数量保留。Edge 隔离样例在 390px 和 1440px 核对添加、删除、合计、回填、老板审核和自扣，未做手机真机验收。
+
+[我的工费](http://127.0.0.1:8002/#work-fees?state=assigned) · [sheet-390](qa/fee-table/sheet-390.jpg) · [edit-1440](qa/fee-table/edit-1440.jpg) · [owner-1440](qa/fee-table/owner-1440.jpg)
+
+### 工费分项与自扣计算 · work-fees / work-fee · V2.20
+
+已实现。基础工费不含附加费用，数量仅作记录。师傅可添加上门费、高空作业费和其他费用。Edge 隔离样例在 390px 申报 600 + 50 + 100 元，自扣 200 元，1440px 老板端核对明细并确认，剩余待付 550 元。未做手机真机验收。
+
+[我的工费](http://127.0.0.1:8002/#work-fees?state=assigned) · [worker-390](qa/fee-math/worker-390.jpg) · [owner-1440](qa/fee-math/owner-1440.jpg)
+
+### 师傅待申报与无工单记工 · work-fees · V2.19
+
+已实现。师傅默认进入待申报，派工行内展开申报，无派工时展开无工单记工。待申报隐藏结算汇总。老板审核、结算权限与接口保持原样。隔离样例在 Edge 390px 和 1440px 核对分项、重试和无工单自扣，未做手机真机验收。
+
+[我的工费](http://127.0.0.1:8002/#work-fees?state=assigned) · [pending-390](qa/fee-merged/pending-390.jpg) · [claim-390](qa/fee-merged/claim-390.jpg) · [claim-1440](qa/fee-merged/claim-1440.jpg) · [worker-390](qa/fee-merged/worker-390.jpg)
+
+### 历史资料导入与客户分类 · sources / service-draft · V2.18
+
+已实现。服务工单直接进入导入页，工单原件分开展示，有授权时显示授权入口。每条草稿预览时选择工作类型，核对客户后归档。Edge 隔离样例在 390px 和 1440px 检查列表和归档预览，390px 验证归档后客户安装标签。未做手机真机验收。
+
+[导入历史资料](http://127.0.0.1:8002/#sources) · [list-1440](qa/history-import/list-1440.jpg) · [records-390](qa/history-import/records-390.jpg) · [review-1440](qa/history-import/review-1440.jpg) · [review-390](qa/history-import/review-390.jpg)
+
+### 工单列表内地址汇总 · tickets · V2.17
+
+已实现。更多操作取消按地址查档。更多筛选提供按地址汇总和已作废，复用原档案权限。精确筛选保留型号、故障码、维修日期和关联师傅。Edge 隔离样例在 390px 和 1440px 核对地址空格、搜索词传递、精确筛选、作废空状态及旧链接。未做手机真机验收。
+
+[工单列表](http://127.0.0.1:8002/#tickets) · [group-1440.jpg](qa/address-inline/group-1440.jpg) · [group-390.jpg](qa/address-inline/group-390.jpg) · [precise-1440.jpg](qa/address-inline/precise-1440.jpg) · [precise-390.jpg](qa/address-inline/precise-390.jpg)
+
+### 统一服务记录列表 · tickets / service-detail · V2.16
+
+已实现。老板列表合并有效工单与未开单的有效历史记录，更多筛选可单看历史记录。日历只展示安排。更多操作保留导入、按地址查档及整理任务。Edge 隔离样例在 390px 和 1440px 核对列表、历史筛选、详情定位、旧链接和导入。手机真机待验。
+
+[工单列表](http://127.0.0.1:8002/#tickets) · [按地址查档](http://127.0.0.1:8002/#tickets?view=addresses) · [detail-1440.jpg](qa/unified-list/detail-1440.jpg) · [detail-390.jpg](qa/unified-list/detail-390.jpg) · [list-1440.jpg](qa/unified-list/list-1440.jpg) · [list-390.jpg](qa/unified-list/list-390.jpg) · [more-1440.jpg](qa/unified-list/more-1440.jpg) · [more-390.jpg](qa/unified-list/more-390.jpg)
+
+### 工单原始资料与历史导入 · tickets?id / tickets?view=history / sources · V2.15
+
+已实现。移除工作台和独立导航入口。工单详情按原件权限显示折叠区，展开读取建单原文或照片。历史档案可导入资料，保留原链接、草稿和授权。Edge 隔离样例在 390px 和 1440px 核对原文、照片、历史导入和页面宽度，手机真机待验。
+
+[历史档案](http://127.0.0.1:8002/#tickets?view=history) · [导入历史资料](http://127.0.0.1:8002/#sources) · [history-1440.jpg](qa/ticket-original/history-1440.jpg) · [history-390.jpg](qa/ticket-original/history-390.jpg) · [import-1440.jpg](qa/ticket-original/import-1440.jpg) · [import-390.jpg](qa/ticket-original/import-390.jpg) · [text-1440.jpg](qa/ticket-original/text-1440.jpg) · [text-390.jpg](qa/ticket-original/text-390.jpg)
+
+### 维修工单选填项与工费账本 · tickets?new=1 / work-fees · V2.14
+
+已实现。维修工单的设备型号、设备类型、故障码、预约上门日标为选填，问题描述必填。工费账本移除派单入口。Edge 隔离样例在 390px 和 1440px 核对表单与账本，1440px 验证四项留空建单成功。未做手机真机验收。
+
+[新建工单](http://127.0.0.1:8002/#tickets?new=1) · [工费账本](http://127.0.0.1:8002/#work-fees) · [book-1440.jpg](qa/optional-ticket/book-1440.jpg) · [book-390.jpg](qa/optional-ticket/book-390.jpg) · [form-1440.jpg](qa/optional-ticket/form-1440.jpg) · [form-390.jpg](qa/optional-ticket/form-390.jpg)
+
+### 服务工单 · tickets / home · V2.13
+
+已实现。老板端「客户与服务」下的服务工单包含安装和维修，工作台与列表标题同步。Edge 隔离样例已核对老板端 1440px 菜单、标题及师傅端 390px「我的工单」标题，未做真机验收。
+
+[服务工单](http://127.0.0.1:8002/#tickets) · [老板](qa/ticket-label/tickets-1440.jpg) · [师傅](qa/ticket-label/tickets-390.jpg)
+
+### 工费账本 · work-fees / work-fee?id / billing?view=workers · V2.12
+
+师傅在「我的工费」按日期、工作内容和总额记工。自扣时选本人的客户代收或线下扣取。老板在「审核与结算」核对申报、自扣和付款，在「汇总与导出」按师傅和日期对账。
+
+2026-12-21 已实现。隔离样例在 Edge 390px 验证记工和部分自扣，1440px 验证老板确认自扣、汇总、批量核对和批量付款。未在手机真机验收。
+
+[工费账本](http://127.0.0.1:8002/#work-fees) · [工费对账](http://127.0.0.1:8002/#billing?view=workers) · [worker-390.jpg](qa/fee-book/worker-390.jpg) · [owner-1440.jpg](qa/fee-book/owner-1440.jpg) · [summary-1440.jpg](qa/fee-book/summary-1440.jpg)
+
+### 按供货商查询和单独导出 · billing?view=suppliers · V2.11
+
+2026-12-21 已实现。搜索并选定供货商，汇总与明细按完整名称匹配。全部供货商下可展开一家单独导出，沿用当前入库日期和对账状态。未登记名称的单据需先补全资料。
+
+隔离样例在 Edge 1440 和 390 像素宽度核对选择、重置、两个下载入口。接口测试核对相近名称的账单隔离。手机真机待验。
+
+[供货商对账](http://127.0.0.1:8002/#billing?view=suppliers) · [selected-1440.jpg](qa/supplier-select/selected-1440.jpg) · [selected-390.jpg](qa/supplier-select/selected-390.jpg) · [export-1440.jpg](qa/supplier-select/export-1440.jpg) · [export-390.jpg](qa/supplier-select/export-390.jpg)
+
+### 个人账单查询与导出 · billing / billing?view=workers · V2.10
+
+2026-12-21 已实现。按客户姓名、电话或师傅账号搜索并选定，编号区分同名。可在个人查询结果导出，或从全部记录展开后单独导出。月度确认只在全部人员视图开放。
+
+隔离样例在 Edge 1440 和 390 像素宽度核对切换人员、日期及下载。接口测试核对同名客户与两位师傅的个人明细和 Excel 隔离。手机真机待验。
+
+[客户对账](http://127.0.0.1:8002/#billing) · [工费对账](http://127.0.0.1:8002/#billing?view=workers) · [customers-1440.jpg](qa/bill-person/customers-1440.jpg) · [customers-390.jpg](qa/bill-person/customers-390.jpg) · [workers-1440.jpg](qa/bill-person/workers-1440.jpg) · [workers-390.jpg](qa/bill-person/workers-390.jpg)
+
+### 对账汇总与逐笔明细 · billing / billing?view=workers · V2.09
+
+2026-12-21 已实现。沿用供货商对账样式，按期末欠款或待付金额降序分组，首组展开。所选期间汇总与明细分别写入同一 Excel 工作簿。卡片、分组和表头统一使用「客户还欠」「还需付给师傅」等名称。
+
+隔离样例在 Edge 1440 和 390 像素宽度核对八个汇总名称、客户收款、师傅工费、日期切换、独立确认及两种工作簿。手机真机待验。
+
+[客户对账](http://127.0.0.1:8002/#billing) · [工费对账](http://127.0.0.1:8002/#billing?view=workers) · [customers-1440.jpg](qa/bill-details/customers-1440.jpg) · [ledger-390.jpg](qa/bill-details/ledger-390.jpg) · [workers-1440.jpg](qa/bill-details/workers-1440.jpg) · [workers-390.jpg](qa/bill-details/workers-390.jpg)
+
+### 客户对账与工费对账 · billing / billing?view=workers · V2.07
+
+2026-12-21 已实现。两个页签共享已查询的日期范围，支持本月、上月、自选日期和单独导出。已结束的完整自然月按页签独立确认，旧合并快照按类别读取。
+
+隔离样例在 Edge 1440 和 390 像素宽度核对跨月切换、CSV 内容、上月工费确认与客户未确认状态。手机真机待验。
+
+[客户对账](http://127.0.0.1:8002/#billing) · [工费对账](http://127.0.0.1:8002/#billing?view=workers) · [customers-1440.jpg](qa/bill-period/customers-1440.jpg) · [customers-390.jpg](qa/bill-period/customers-390.jpg) · [workers-1440.jpg](qa/bill-period/workers-1440.jpg) · [workers-390.jpg](qa/bill-period/workers-390.jpg)
+
+### 供货商对账 · billing?view=suppliers · V2.06
+
+2026-12-21 已实现。老板从账务对账、入库回执或进货分析进入。按入库日、供货商名称和状态查单，分单登记付款、收回多付款、撤销错账和补录单价。已付净额按当前记录计算，独立于客户账款与工费。
+
+隔离样例在 Edge 1440 和 390 像素宽度核对。电脑端进货 600.25 元，付款 200.15 元，剩余 400.10 元。手机宽度撤销后恢复 600.25 元。Excel 三张表只冻结标题行。真机待验。
+
+[供货商对账](http://127.0.0.1:8002/#billing?view=suppliers) · [supplier-1440.jpg](qa/suppliers/supplier-1440.jpg) · [payment-1440.jpg](qa/suppliers/payment-1440.jpg) · [supplier-390.jpg](qa/suppliers/supplier-390.jpg) · [detail-390.jpg](qa/suppliers/detail-390.jpg)
+
+### 进货货款 · inbound / business-report?view=stock · V2.05
+
+2026-12-21 已实现。老板入库可填供货方和单价，按有效入库数量计算货款。进货分析支持日期与供货方筛选和 Excel 导出。缺单价的单据只计数量，货款不代表已付款。
+
+隔离样例核对 1440 和 390 像素宽度的入库预览、供货方分组及下载链接。电脑端确认 5 台，每台 120.05 元，报表显示 600.25 元。手机真机待验。
+
+[入库登记](http://127.0.0.1:8002/#inbound) · [进货分析](http://127.0.0.1:8002/#business-report?view=stock) · [inbound-1440.jpg](qa/purchase/inbound-1440.jpg) · [inbound-390.jpg](qa/purchase/inbound-390.jpg) · [report-1440.jpg](qa/purchase/report-1440.jpg) · [report-390.jpg](qa/purchase/report-390.jpg)
+
+### 初始库存备注选填 · m1-opening · V2.04
+
+2026-12-21 已实现。盘点依据与备注可留空，原有留货仍逐笔核对。旧草稿若仅缺盘点备注，可重新保存并预览。
+
+隔离样例已验证电脑端原有库存为零、空备注保存预览和确认，390 像素宽度核对表单，手机真机待验。
+
+[登记初始库存](http://127.0.0.1:8002/#opening) · [opening-390.jpg](qa/optional-opening/opening-390.jpg) · [preview-1440.jpg](qa/optional-opening/preview-1440.jpg)
+
+### 入库时登记初始库存 · m1-opening / inbound / inventory · V2.03
+
+2026-12-21 已实现。库存中心查询区可直接登记。入库保存时若缺初始库存，有权限的经办人可从提示带入库房与型号。返回原页面恢复本次资料，刷新后临时内容失效。
+
+隔离样例已验证 1440 像素下确认登记、返回和入库预览，390 像素下验证中途返回。手机真机待验。
+
+[库存中心](http://127.0.0.1:8002/#inventory) · [入库登记](http://127.0.0.1:8002/#inbound) · [inventory-1440.jpg](qa/inbound-start/inventory-1440.jpg) · [inventory-390.jpg](qa/inbound-start/inventory-390.jpg) · [prompt-1440.jpg](qa/inbound-start/prompt-1440.jpg) · [prompt-390.jpg](qa/inbound-start/prompt-390.jpg) · [receipt-1440.jpg](qa/inbound-start/receipt-1440.jpg)
+
+### 登记初始库存与库存登记情况 · m1-opening / inventory · V2.02
+
+2026-12-20 已实现。库存中心按当前库房及型号筛选显示已登记、未登记数量，展开未登记型号可带入库房和型号。新登记默认填入当前北京时间，补录可修改，历史草稿沿用原值。已给客户留货仅填写开始记录时尚未提走的数量。
+
+隔离样例已核对 1440 和 390 像素宽度下的登记数量、登记入口、默认时间和留货字段，手机真机待验。
+
+[库存中心](http://127.0.0.1:8002/#inventory) · [登记初始库存](http://127.0.0.1:8002/#opening) · [inventory-1440.jpg](qa/initial-stock/inventory-1440.jpg) · [inventory-390.jpg](qa/initial-stock/inventory-390.jpg) · [opening-1440.jpg](qa/initial-stock/opening-1440.jpg) · [opening-390.jpg](qa/initial-stock/opening-390.jpg)
 
 ### 最近业务与待我处理 · home · V2.01
 

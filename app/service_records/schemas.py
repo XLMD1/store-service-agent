@@ -73,6 +73,7 @@ class ArchivePreview(BaseModel):
 
     version: int = Field(ge=1, strict=True)
     contact_id: UUID | None = None
+    work_kind: Literal['repair', 'installation', 'other'] | None = None
     create_new: bool = Field(default=False, strict=True)
 
     @model_validator(mode='after')
@@ -115,9 +116,10 @@ class ArchiveSearch(BaseModel):
 
 
 class DirectorySearch(BaseModel):
+    voided: bool | None = Field(default=None, strict=True)
     model: str = Field(default='', max_length=100)
     error_code: str = Field(default='', max_length=100)
-    kind: Literal['repair', 'installation'] | None = None
+    kind: Literal['repair', 'installation', 'other'] | None = None
     model_config = ConfigDict(extra='forbid')
     q: str = Field(default='', max_length=500)
     offset: int = Field(default=0, ge=0, strict=True)

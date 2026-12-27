@@ -12,6 +12,7 @@ from sqlalchemy import select
 from app.auth.models import User
 from app.auth.router import check_write, current_user, database
 from app.auth.service import digest, ensure_permission, lock_accounts, now
+from app.billing_export import period_workbook
 from app.catalog.models import Customer, ProductModel, Warehouse
 from app.operations.models import Operation
 from app.inventory.models import InventoryAccount, InventoryDocument, Reservation, SaleOrder
@@ -231,7 +232,7 @@ def statement(customer_id: UUID, user=Depends(manager), db=session):
     actors = dict(db.execute(select(User.id,User.username)).all())
     sold = {r.details['source'] for r in active(entries(db)) if r.kind=='goods'}
     documents = list(sources(db,cid))
-    return dict(name=customer.display_name, **balance(rows),
+    return dict(name=customer.display_name, archived=customer.archived, **balance(rows),
         sources=[s for s in documents if s['id'] not in sold],
         shipments=[dict(id=s['id'], label=s['label'], order_id=s.get('order_id'), billed=s['id'] in sold)
                    for s in documents if s['kind']=='goods'],
@@ -265,7 +266,10 @@ def record(db,user,cid,payload,*,prepaid_used=0):
         if old.customer_id!=cid:
             raise HTTPException(409)
         return {'id':old.id}
-    if not db.get(Customer,cid,with_for_update=True):
+    customer = db.get(Customer,cid,with_for_update=True)
+    if customer and customer.archived:
+        raise HTTPException(409, '客户已归档，请先恢复客户。')
+    if not customer:
         raise HTTPException(404)
     rows = entries(db,cid)
     valid = active(rows)
@@ -363,12 +367,17 @@ def collect(ticket_id: UUID, payload: Posting, user=Depends(current_user), db=se
     return record(db,user,cid,payload)
 
 
-def fee_collections(db, worker_id):
+def fee_collections(db, worker_id, *, include_customer=False):
     rows = active(entries(db))
     used = retained(db)
-    return [dict(id=r.id,day=r.day,label=r.details['label'],held=held)
-            for r in rows if r.kind=='collection' and r.actor_id==worker_id
-            and (held:=outstanding_collection(r,rows,used))>0]
+    receipts = [r for r in rows if r.kind=='collection' and r.actor_id==worker_id]
+    names = {}
+    if include_customer and receipts:
+        names = dict(db.execute(select(Customer.id, Customer.display_name)
+                     .where(Customer.id.in_({r.customer_id for r in receipts}))).all())
+    return [dict(id=r.id,day=r.day,label=r.details['label'],held=held,
+                 **({'customer': names.get(r.customer_id)} if include_customer else {}))
+            for r in receipts if (held:=outstanding_collection(r,rows,used))>0]
 
 
 def validate_collection(db,fee,decision):
@@ -382,10 +391,115 @@ def validate_collection(db,fee,decision):
     require(row in rows and amount<=outstanding_collection(row,rows,retained(db)), '可抵扣代收款不足。')
 
 
-def monthly(db,start,end):
+CUSTOMER_KINDS = {'goods':'应收货款', 'service':'售后收费', 'credit':'退货或减免', 'receipt':'客户收款',
+                  'collection':'师傅代收', 'refund':'退款', 'opening':'历史欠款', 'quote':'留货报价',
+                  'handover':'师傅上交代收款', 'release':'预付款转余额'}
+METHODS = {'cash':'现金', 'bank':'转账', 'wechat':'微信', 'other':'其他'}
+
+
+def customer_orders(rows, start, opening, closing, reservations, tickets, business):
+    # Follow document links before grouping. Names, amounts and notes are not identifiers.
+    roots = {}
+    for r in rows:
+        source = r.details.get('source')
+        if r.kind not in ('credit', 'refund', 'reverse', 'handover', 'release'):
+            roots[r.id] = r.details.get('order_id') or reservations.get(source) or source or r.id
+
+    targets = defaultdict(set)
+    for a in closing['allocations']:
+        targets[a['receipt']].add(roots[a['charge']])
+    for receipt, keys in targets.items():
+        if roots[receipt] == receipt and len(keys) == 1 and not closing['unallocated'].get(receipt):
+            roots[receipt] = next(iter(keys))
+
+    by_id = {r.id: r for r in rows}
+    groups = {}
+    for r in rows:
+        parent = r
+        while parent.id not in roots:
+            parent = by_id[parent.details['source']]
+        key = roots[r.id] = roots[parent.id]
+        group = groups.setdefault(key, dict(id=key, day=r.day.isoformat(), ids=[], title='',
+            gross=0, credit=0, due=0, received=0, refunded=0, available=0, links=[], kinds=set()))
+        if r.kind in ('goods', 'quote') or r.details.get('prepaid_order'):
+            group['business'] = 'goods'
+        elif r.kind in ('service', 'collection'):
+            group['business'] = tickets.get(key)
+        if r.day >= start:
+            group['ids'].append(r.id)
+        if r.kind in CHARGES or r.kind == 'quote' or not group['title']:
+            group['title'] = r.details.get('label') or ('留货预付款' if r.details.get('prepaid_order')
+                                                        else CUSTOMER_KINDS[r.kind])
+    for r in active(rows):
+        group = groups[roots[r.id]]
+        group['kinds'].add(r.kind)
+        if r.kind in CHARGES:
+            group['gross'] += r.amount
+            group['due'] += closing['unpaid'][r.id]
+        elif r.kind == 'credit':
+            group['credit'] += r.amount
+        elif r.kind in CASH:
+            group['received'] += r.amount
+        elif r.kind == 'refund':
+            group['refunded'] += r.amount
+        group['available'] += closing['unallocated'].get(r.id, 0)
+
+    changed = set()
+    for charge, due in opening['unpaid'].items():
+        key = roots[charge]
+        groups[key]['previous_due'] = groups[key].get('previous_due', 0) + due
+        if closing['unpaid'].get(charge) != due:
+            changed.add(key)
+    for a in closing['allocations']:
+        key, origin = roots[a['charge']], roots[a['receipt']]
+        if key != origin:
+            groups[key]['links'].append(dict(label='抵入', ref=origin, amount=a['amount']))
+            groups[origin]['links'].append(dict(label='抵给', ref=key, amount=a['amount']))
+            if by_id[a['charge']].day >= start:
+                changed.add(origin)
+    result = []
+    for key, group in groups.items():
+        if business and group.get('business') != business:
+            continue
+        if not group['ids'] and key not in changed and not (business and group['due']):
+            continue
+        kinds = group.pop('kinds')
+        group['reserved'] = closing['reserved'].get(key, 0)
+        group['has_charge'] = bool(kinds.intersection(CHARGES))
+        group['voided'] = not kinds
+        group['quote'] = kinds == {'quote'}
+        group['applied'] = group['gross'] - group['credit'] - group['due']
+        if business:
+            group.setdefault('previous_due', 0)
+            group['charged_cents'] = 0
+        result.append(group)
+    if business:
+        selected = {g['id']:g for g in result}
+        for kind, amount, entry in movements(rows, start, rows[-1].day):
+            group = selected.get(roots[entry.id])
+            if group and kind in ('goods', 'service', 'credit'):
+                group['charged_cents'] += -amount if kind == 'credit' else amount
+        for group in result:
+            group['applied_net'] = group['previous_due'] + group['charged_cents'] - group['due']
+    return result
+
+
+def customer_period(db,start,end,details=None,person=None,orders=None,business=None):
     grouped = defaultdict(list)
-    for r in entries(db,end=end):
+    for r in entries(db,cid=person,end=end):
         grouped[r.customer_id].append(r)
+    reservations, tickets = {}, {}
+    if orders is not None:
+        if business:
+            ids = {r.details['source'] for rows in grouped.values() for r in rows
+                   if r.kind in ('service', 'collection')}
+            if ids:
+                tickets = dict(db.execute(select(Ticket.id, Ticket.kind).where(Ticket.id.in_(ids))).all())
+        docs = [r.details['source'] for rows in grouped.values() for r in rows
+                if r.kind == 'goods' and not r.details.get('order_id')]
+        if docs:
+            reservations = dict(db.execute(select(InventoryDocument.id, InventoryDocument.reservation_id)
+                .where(InventoryDocument.id.in_(docs), InventoryDocument.reservation_id.is_not(None))).all())
     customers = []
     for cid, name in db.execute(select(Customer.id,Customer.display_name).order_by(Customer.display_name,Customer.id)):
         rows = grouped[cid]
@@ -393,31 +507,84 @@ def monthly(db,start,end):
             continue
         opening = balance([r for r in rows if r.day<start])
         closing = balance(rows)
+        if orders is not None:
+            groups = customer_orders(rows, start, opening, closing, reservations, tickets, business)
+            if business and not groups:
+                continue
+            orders[cid] = groups
+            if business:
+                selected = {key for group in groups for key in group['ids']}
+        if details is not None:
+            for kind, amount, entry in movements(rows, start, end):
+                if business and entry.id not in selected:
+                    continue
+                info = entry.details
+                label = CUSTOMER_KINDS[kind]
+                if entry.kind == 'reverse':
+                    label = '撤销' + label
+                elif info.get('prepaid_order'):
+                    label = '留货预付款'
+                context = info.get('label', '')
+                if kind in ('credit', 'refund', 'handover') or entry.kind == 'reverse':
+                    context = '关联记录 ' + info['source'][:8]
+                if kind == 'quote':
+                    context += '（报价不计应收）'
+                elif kind in ('handover', 'release'):
+                    context += '（不重复计入收付）'
+                details[cid].append(dict(id=entry.id, day=entry.day.isoformat(), label=label,
+                    amount=amount, context=context, method=METHODS.get(info.get('method'), ''),
+                    note=info.get('note') or '', source=info.get('source') or info.get('order_id') or ''))
+        if business:
+            customers.append(dict(id=cid, name=name, opening=sum(g['previous_due'] for g in groups),
+                **{k:sum(g[k] for g in groups) for k in ('charged_cents', 'applied_net', 'due')}))
+            continue
         customers.append(dict(id=cid,name=name,opening=opening['due']-opening['advance']
             +sum(v for k,v,_ in movements(rows,start,end) if k=='opening'),
             **totals(rows,start,end),due=closing['due'],advance=closing['advance']))
+    return customers
+
+
+def worker_period(db,start,end,details=None,person=None):
     workers = {}
-    for fee,name in db.execute(select(WorkerFee,User.username).join(User,User.id==WorkerFee.worker_id)
-                               .where(WorkerFee.confirmed_cents.is_not(None),WorkerFee.worked_on<=end)
+    for fee,name,work in db.execute(select(WorkerFee,User.username,WorkOrder).join(User,User.id==WorkerFee.worker_id)
+                               .join(WorkOrder, WorkOrder.id==WorkerFee.work_id)
+                               .where(WorkerFee.confirmed_cents.is_not(None),WorkerFee.worked_on<=end,
+                                      WorkerFee.worker_id==person if person else True)
                                .order_by(User.username,WorkerFee.id)):
         w = workers.setdefault(fee.worker_id,dict(id=fee.worker_id,name=name,opening=0,confirmed=0,paid=0,deducted=0))
         w['opening' if fee.worked_on<start else 'confirmed'] += fee.confirmed_cents
-        for part in payments(fee.settlement):
+        if details is not None:
+            context = dict(id=fee.id, context=fee.report['result'] if work.kind=='manual' else work.location+' · '+work.description, method='', source=work.id)
+            actual_work = (fee.report or {}).get('result') or ''
+            if fee.worked_on < start:
+                context.update(worked_on=fee.worked_on.isoformat(), actual_work=actual_work,
+                               opening_due=fee.confirmed_cents)
+            else:
+                details[fee.worker_id].append(dict(**context, day=fee.worked_on.isoformat(),
+                    label='确认工费', amount=fee.confirmed_cents, actual_work=actual_work,
+                    note='' if work.kind=='manual' else actual_work))
+        for part in sorted(payments(fee.settlement), key=lambda p: p['occurred_on']):
             day = date.fromisoformat(part['occurred_on'])
             if day<start:
                 w['opening'] -= part['amount_cents']
+                if details is not None and fee.worked_on < start:
+                    context['opening_due'] -= part['amount_cents']
             elif day<=end:
                 w[part['action']] += part['amount_cents']
+                if details is not None:
+                    details[fee.worker_id].append(dict(**context, day=part['occurred_on'],
+                        label='支付工费' if part['action']=='paid' else '抵扣工费',
+                        amount=part['amount_cents'], note=part.get('note') or ''))
         w['due']=w['opening']+w['confirmed']-w['paid']-w['deducted']
-    return dict(customers=customers,workers=list(workers.values()))
+    return list(workers.values())
 
 
-def fee_alerts(db,today):
+def fee_alerts(db,today,person=None):
     claims = ticket_claims(db)
     groups = defaultdict(list)
     for fee,work,name in db.execute(select(WorkerFee,WorkOrder,User.username)
             .join(WorkOrder,WorkOrder.id==WorkerFee.work_id).join(User,User.id==WorkerFee.worker_id)
-            .where(WorkerFee.state!='cancelled')):
+            .where(WorkerFee.state!='cancelled', WorkerFee.worker_id==person if person else True)):
         if claims.get(fee.id, {}).get('blocked'):
             continue
         day = fee.worked_on or work.scheduled_on
@@ -436,7 +603,7 @@ def fee_alerts(db,today):
         if ((fee.report or {}).get('reported_deduction_cents') or 0)>retained_amount and not any(
                 p.get('deduction_review') for p in parts):
             flags.append('申报已扣待核对')
-        groups[(fee.worker_id,day,work.location.strip(),work.kind)].append(
+        groups[(fee.worker_id,day,fee.report['result'] if work.kind=='manual' else work.location.strip(),work.kind)].append(
             dict(id=fee.id,worker=name,day=day,flags=flags))
     for key,group in groups.items():
         for item in group:
@@ -455,9 +622,11 @@ def month_range(first):
 @router.get('/month')
 def month(first: ActualDay, user=Depends(manager), db=session):
     start,end=month_range(first)
-    prior = db.scalar(select(Entry).where(Entry.kind=='month',Entry.day==start).order_by(Entry.created_at.desc()))
+    prior = db.scalar(select(Entry).where(Entry.kind=='month',Entry.day==start,
+        Entry.details['snapshot']['customers'].astext.is_not(None),
+        Entry.details['snapshot']['workers'].astext.is_not(None)).order_by(Entry.created_at.desc()))
     today = now().astimezone(ZONE).date()
-    data = monthly(db,start,min(today,end))
+    data = dict(customers=customer_period(db,start,min(today,end)), workers=worker_period(db,start,min(today,end)))
     revision = digest(json.dumps(data,sort_keys=True))
     return dict(**data,alerts=list(fee_alerts(db,today)),revision=revision,complete=end<today,previous=prior.details['snapshot'] if prior else None,
                 changed=bool(prior and prior.details['revision']!=revision),saved_at=prior.created_at if prior else None)
@@ -478,3 +647,68 @@ def close(payload: Close, user=Depends(manager), db=session):
     require(not data['previous'] or data['changed'],'本期已核对。')
     return save(db,user,payload,None,'month',payload.first,0,
                 dict(revision=data['revision'],snapshot={k:data[k] for k in ('customers','workers')}))
+
+
+Scope = Literal['customers', 'workers']
+
+
+@router.get('/people')
+def people(scope: Scope, user=Depends(manager), db=session):
+    if scope == 'customers':
+        query = select(Customer.id, Customer.display_name, Customer.phone).where(
+            Customer.id.in_(select(Entry.customer_id))).order_by(Customer.display_name, Customer.id)
+        return [dict(id=cid, name=name, phone=phone) for cid, name, phone in db.execute(query)]
+    query = select(User.id, User.username).where(User.id.in_(select(WorkerFee.worker_id))).order_by(User.username)
+    return [dict(id=uid, name=name) for uid, name in db.execute(query)]
+
+
+@router.get('/period')
+def period(scope: Scope, start: ActualDay, end: ActualDay, user=Depends(manager), db=session,
+           excel: bool = False, person_id: UUID | None = None,
+           business: Literal['goods', 'installation', 'repair'] | None = None):
+    require(not business or scope == 'customers', '业务类型仅适用于客户对账。')
+    require(start <= end, '开始日期不能晚于结束日期。')
+    today = now().astimezone(ZONE).date()
+    person = str(person_id) if person_id else None
+    complete = not business and not person and start.day == 1 and month_range(start)[1] == end and end < today
+    details = defaultdict(list)
+    orders = {} if scope == 'customers' and (business or not excel) else None
+    rows = (customer_period(db, start, end, details, person, orders, business) if scope == 'customers'
+            else worker_period(db, start, end, details, person))
+    for items in details.values():
+        items.sort(key=lambda item: item['day'], reverse=True)
+    if excel:
+        if person and not rows:
+            raise HTTPException(404, '该日期范围内没有此人的账单。')
+        return period_workbook(scope, start, end, rows, details, person, business, orders)
+    result = dict(rows=rows, complete=complete, details=details)
+    if orders is not None:
+        result['orders'] = orders
+    if scope == 'workers':
+        result['alerts'] = [a for a in fee_alerts(db, today, person) if a['day'] and start <= a['day'] <= end]
+    if complete:
+        # Earlier combined snapshots also contain the selected section.
+        prior = db.scalar(select(Entry).where(Entry.kind == 'month', Entry.day == start,
+            Entry.details['snapshot'][scope].astext.is_not(None)).order_by(Entry.created_at.desc()))
+        previous = prior.details['snapshot'][scope] if prior else None
+        result.update(previous=previous, changed=bool(prior and previous != rows),
+                      saved_at=prior.created_at if prior else None,
+                      revision=digest(json.dumps([scope, start.isoformat(), rows], sort_keys=True)))
+    return result
+
+
+class PeriodClose(Close):
+    scope: Scope
+
+
+@router.post('/period', dependencies=[Depends(check_write)])
+def close_period(payload: PeriodClose, user=Depends(manager), db=session):
+    if old := replay(db, user, payload):
+        return {'id': old.id}
+    first, last = month_range(payload.first)
+    require(last < now().astimezone(ZONE).date(), '仅可确认已结束的月份。')
+    data = period(payload.scope, first, last, user, db)
+    require(data['revision'] == payload.revision, '账目已变化，请重新查询。')
+    require(data['previous'] is None or data['changed'], '本期已核对。')
+    return save(db, user, payload, None, 'month', first, 0,
+                dict(revision=payload.revision, snapshot={payload.scope: data['rows']}))

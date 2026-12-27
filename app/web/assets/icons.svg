@@ -38,6 +38,35 @@
  <path fill="#62dec0" d="M16 4h8l2 10a6 6 0 0 1-12 0Z"/></g>
  <path d="M13 26q7 8 14-1" stroke="#fff" stroke-width="3.4" fill="none"/>
 </symbol>
+<symbol id="login-store" viewBox="0 0 360 224">
+ <g stroke="none">
+  <circle cx="185" cy="114" r="109" fill="#ffffff" opacity=".55"/>
+  <circle cx="282" cy="44" r="21" fill="#ffcf73"/>
+  <path fill="#fff" d="M18 59a11 11 0 0 1 12-11 17 17 0 0 1 33 1 10 10 0 0 1 12 10Zm244 20a9 9 0 0 1 11-9 14 14 0 0 1 27-2 12 12 0 0 1 18 11Z"/>
+  <path fill="#bde8df" d="M7 197v-74h25V91h31v52h28v54Zm250 0v-66h22v-28h38v47h27v47Z"/>
+  <ellipse cx="180" cy="202" rx="173" ry="12" fill="#addfd5"/>
+  <rect x="74" y="65" width="208" height="132" fill="#fff"/>
+  <path fill="#c7efe6" d="M74 85h208v33H74z"/>
+  <rect x="66" y="187" width="224" height="13" rx="5" fill="#609e99"/>
+  <rect x="85" y="113" width="109" height="66" rx="4" fill="#63c9bb"/>
+  <path fill="#9fe4da" d="M90 118h99v56H90z"/>
+  <path fill="#d6f7ef" d="M95 174l40-56h16l-40 56Zm25 0 40-56h6l-40 56Z"/>
+  <rect x="205" y="113" width="65" height="74" rx="3" fill="#0e8179"/>
+  <path fill="#5ec5b5" d="M211 119h53v68h-53z"/>
+  <rect x="218" y="145" width="4" height="17" rx="2" fill="#fff"/>
+  <rect x="70" y="42" width="216" height="24" rx="7" fill="#006b64"/>
+  <path fill="#12af96" d="M70 58h216l17 33H53Z"/>
+  <path fill="#edfffb" d="m113 58-10 33h50l4-33Zm86 0 4 33h50l-10-33Z"/>
+  <path fill="#008579" d="M53 91a25 17 0 0 0 50 0Zm100 0a25 17 0 0 0 50 0Zm100 0a25 17 0 0 0 50 0Z"/>
+  <path fill="#ceeee6" d="M103 91a25 17 0 0 0 50 0Zm100 0a25 17 0 0 0 50 0Z"/>
+  <path fill="#068779" d="M48 177q-38-8-33-37 26-2 33 37Zm0 0q0-44 22-44 14 32-22 44Z"/>
+  <path fill="#42c5a6" d="M48 177q-26-38-9-62 22 14 9 62Z"/>
+  <path fill="#fff" d="M29 171h39l-5 29H34Z"/>
+  <path fill="#efa149" d="M248 164h45v40h-45Zm49 9h36v31h-36Z"/>
+  <path fill="#ffca70" d="M248 164h45v9h-45Zm49 9h36v8h-36Z"/>
+  <path fill="#fff0c2" d="M266 164h9v17h-9Zm45 9h8v13h-8Z"/>
+ </g>
+</symbol>
 <!-- Home metrics: local spot illustrations, no external font or asset requests. -->
 <symbol id="spot-tasks" viewBox="0 0 112 88">
  <g stroke="none">
