@@ -3,7 +3,7 @@ from calendar import monthrange
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import DateTime, cast, column, func, select
+from sqlalchemy import DateTime, case, cast, column, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.auth.models import User
@@ -138,7 +138,8 @@ def timeline(db, user, owner, first, last):
         add('ticket', e['action'], key, stamp, e['name'], ('安装' if kind == 'installation' else '维修') + ' · ' + (name or '未填写称呼'))
 
     # Standalone worker reports start the fee directly, without an initial FeeEvent.
-    reports = (select(WorkerFee.id, WorkerFee.worked_on, User.username, WorkOrder.location)
+    context = case((WorkOrder.kind == 'manual', WorkerFee.report['result'].astext), else_=WorkOrder.location)
+    reports = (select(WorkerFee.id, WorkerFee.worked_on, User.username, context)
                .join_from(WorkerFee, WorkOrder).join(User, User.id == WorkerFee.worker_id)
                .where(WorkerFee.worked_on.between(first, last), WorkOrder.created_by == WorkerFee.worker_id,
                       WorkOrder.backfill_from.is_(None)))
@@ -146,7 +147,7 @@ def timeline(db, user, owner, first, last):
         reports = reports.where(WorkerFee.worker_id == user.id)
     for key, worked, actor, location in db.execute(reports):
         add('fee', 'report', key, worked, actor, location)
-    fees = (select(FeeEvent, User.username, WorkOrder.location)
+    fees = (select(FeeEvent, User.username, context)
             .join_from(FeeEvent, User, User.id == FeeEvent.actor_id)
             .join(WorkerFee, WorkerFee.id == FeeEvent.fee_id).join(WorkOrder, WorkOrder.id == WorkerFee.work_id)
             .where(local_day(FeeEvent.occurred_at).between(first, last)))

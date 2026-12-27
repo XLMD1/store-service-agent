@@ -230,7 +230,8 @@ def create(payload: Order,user=Depends(manager),db=session):
             raise HTTPException(409,'要货单已变化')
         return describe(old)
     cid = str(payload.customer_id)
-    require(db.get(Customer,cid,with_for_update=True),'请选择已登记客户')
+    customer = db.get(Customer,cid,with_for_update=True)
+    require(customer and not customer.archived,'请选择未归档的客户')
     rows = []
     for item in payload.lines:
         line = item.model_dump(mode='json')

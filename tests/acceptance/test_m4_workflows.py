@@ -41,7 +41,7 @@ def test_outbound_requires_opening_and_current_stock_permission(application, ope
     create_user(owner, 'sample-tech', ['technician'])
     with TestClient(application) as technician:
         sign_in(technician, 'sample-tech')
-        assert numbers(technician, params) == (10, 3, 7)
+        assert technician.get('/api/inventory/balance', params=target).status_code == 403
         assert technician.post('/api/drafts', headers=csrf(technician), json=movement).status_code == 403
     assert numbers(owner, params) == (10, 3, 7)
 
@@ -59,9 +59,9 @@ def test_shared_stock_after_owner_client_closes(stock, workbench_process):
         **target, 'quantity': 2, 'occurred': {'precision': 'date', 'date': '2026-10-02'}}}
     origin, server = workbench_process
 
-    with server(), httpx2.Client(base_url=origin, trust_env=False) as tech:
-        post(tech, '/api/auth/login', {'username': 'trial-tech', 'password': 'Sample-Stock-Password-123'}).raise_for_status()
-        before = balance(tech, target)
+    with server(), httpx2.Client(base_url=origin, trust_env=False) as viewer:
+        post(viewer, '/api/auth/login', OWNER).raise_for_status()
+        before = balance(viewer, target)
         assert before['on_hand'] == 10
         with httpx2.Client(base_url=origin, trust_env=False) as owner:
             post(owner, '/api/auth/login', OWNER).raise_for_status()
@@ -72,12 +72,14 @@ def test_shared_stock_after_owner_client_closes(stock, workbench_process):
                 'draft_id': item['id'], 'draft_version': item['version'], 'parameters': item['parameters']})
             receipt.raise_for_status()
             assert receipt.json()['balance']['on_hand'] == 12
-            assert numbers(tech, target) == (12, 3, 9)
-        assert tech.get('/api/auth/me').json()['username'] == 'trial-tech'
-        assert post(tech, '/api/drafts', movement).status_code == 403
-        after = balance(tech, target)
+            assert numbers(viewer, target) == (12, 3, 9)
+        after = balance(viewer, target)
         assert (after['on_hand'], after['reserved'], after['available']) == (12, 3, 9)
         assert datetime.fromisoformat(after['queried_at']) > datetime.fromisoformat(before['queried_at'])
+        with httpx2.Client(base_url=origin, trust_env=False) as tech:
+            post(tech, '/api/auth/login', {'username': 'trial-tech', 'password': 'Sample-Stock-Password-123'}).raise_for_status()
+            assert tech.get('/api/inventory/balance', params=target).status_code == 403
+            assert post(tech, '/api/drafts', movement).status_code == 403
 
 
 def test_source_handoff_survives_client_close_and_fresh_login(application, workbench_process):
@@ -136,10 +138,8 @@ def test_partial_task_reopens_with_current_permissions(application, settings, st
         with TestClient(reopened) as client:
             client.cookies.set('store_session', session)
             response = client.get(task_path)
-            assert response.status_code == 200, response.text
-            items = response.json()['items']
-            assert [item['state'] for item in items] == ['failed', 'failed']
-            assert all(item['draft'] is None and item['result'] is None for item in items)
+            assert response.status_code == 403
+            assert 'items' not in response.json()
             assert client.get('/api/operations/' + first['operation_id']).status_code == 403
             assert confirm(client, second).status_code == 403
             assert numbers(owner, params) == (12, 3, 9)
@@ -212,8 +212,9 @@ def test_lost_receipt_and_pending_task_recover_after_server_restart(application,
 
         with server():
             assert client.get(operation).status_code == 403
-            hidden = client.get(task_path).json()['items']
-            assert all(item['draft'] is None and item['result'] is None for item in hidden)
+            hidden = client.get(task_path)
+            assert hidden.status_code == 403
+            assert 'items' not in hidden.json()
             assert client.post(operation + '/confirm', headers=headers, json=confirmation).status_code == 403
             assert owner.patch(account, headers=csrf(owner), json={
                 'roles': ['owner'], 'confirmed': True,

@@ -3,7 +3,7 @@
 (function (root) {
   const roles = {
     clerk: ['service.read','service.draft','service.confirm','repair.query','inventory.read','reservation.confirm','reservation.cancel'],
-    technician: ['service.read','service.draft','repair.query','knowledge.review','inventory.read'],
+    technician: ['service.read','service.draft','repair.query','knowledge.review'],
     stock_operator: ['inventory.read','inventory.inbound','inventory.outbound','reservation.pickup'],
     owner: ['service.read','service.draft','service.confirm','repair.query','inventory.read','inventory.inbound','inventory.outbound','reservation.confirm','reservation.cancel','reservation.pickup','inventory.opening','inventory.correct','catalog.manage','account.manage','knowledge.publish']
   };
@@ -55,7 +55,7 @@
   function preview(kind,p) {
     let required=kind==='inventory_correction'?['document_id','new_quantity','basis_note']:kind==='inventory_opening'?['warehouse_id','model_id','t0','on_hand','basis_note']:(kind==='reservation_cancel'||kind==='reservation_pickup'?['reservation_id','quantity','occurred','basis_note']:['warehouse_id','model_id',kind==='inventory_adjustment'?'on_hand':'quantity','occurred','basis_note']);
     if(kind==='reservation_create')required.push('customer_id');
-    const noteOptional=['inventory_inbound','inventory_outbound','reservation_create'].includes(kind);
+    const noteOptional=['inventory_opening','inventory_inbound','inventory_outbound','reservation_create'].includes(kind);
     if(noteOptional)required=required.filter(key=>key!=='basis_note');
     const missing=required.filter(key=>p[key]===null||p[key]===undefined||p[key]==='');
     if(p.occurred){const field=p.occurred.precision==='date'?'date':'at';if(!p.occurred[field])missing.push('occurred.'+field);}
@@ -160,7 +160,7 @@
     allow();
     if(parts[0]==='catalog'&&['warehouses','models','customers'].includes(parts[1])) {
       const collection=db[parts[1]];
-      if(method==='GET'&&parts.length===2)return collection;
+      if(method==='GET'&&parts.length===2){allow('inventory.read');return collection;}
       allow(parts[1]==='customers'?'reservation.confirm':'catalog.manage');
       if(body?.confirmed!==true)fail(422,'需明确人工确认');
       if(method==='POST'&&parts.length===2){const field=parts[1]==='customers'?'display_name':'name';if(!body[field]?.trim())fail(422,'名称必填');if(collection.some(row=>row[field]===body[field]||(body.code&&row.code===body.code)))fail(409,'资料名称或编码重复');const row={...copy(body),id:id(),version:1,enabled:true};delete row.confirmed;if(parts[1]==='models')row.aliases??=[];if(parts[1]==='warehouses')row.code||='DEMO-'+row.id.slice(-4);if(parts[1]==='customers'){row.phone??=null;row.address??=null;}collection.push(row);return row;}

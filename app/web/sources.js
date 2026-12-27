@@ -15,16 +15,16 @@ function sourceForm(policy){
   const photos=policy.photo_media_types?.length;
   const photoLimit=photos?(policy.photo_max_bytes/1048576).toLocaleString('zh-CN',{maximumFractionDigits:3}):'';
   return `<section class="panel">
-    <h2>提交来源</h2>
+    <h2>添加资料</h2><p class="muted">一份资料可整理成多条记录，逐条选择安装、维修或其他。</p>
     <form id="source-form" class="fields">
       ${photos?`<label class="field"><span>材料类型</span><select name="material_type"><option value="text">文字原文</option><option value="photo">照片</option></select></label>`:''}
       <div id="source-text-fields">
-        <label class="field"><span>售后原文</span><textarea name="text" rows="7" required maxlength="${esc(policy.text_max_chars)}" aria-describedby="source-limit"></textarea></label>
-        <p class="muted" id="source-limit">每份最多 ${esc(policy.text_max_chars)} 字符。</p>
+        <label class="field"><span>资料原文</span><textarea name="text" rows="6" placeholder="客户：样例张师傅&#10;地址：样例小区 1 号楼&#10;工作内容：安装热水器&#10;服务日期：2025-11-26" required maxlength="${esc(policy.text_max_chars)}" aria-describedby="source-limit"></textarea></label>
+        <p class="muted" id="source-limit">每行填写一项，多条记录用空行分隔。最多 ${esc(policy.text_max_chars)} 字符。</p>
       </div>
       ${photos?`<div id="source-photo-fields" hidden>
         <label class="field"><span>选择照片</span><input name="photo" type="file" accept="${esc(policy.photo_media_types.join(','))}" aria-describedby="source-photo-limit" disabled required></label>
-        <p class="muted" id="source-photo-limit">每次 1 张 JPEG 或 PNG，最多 ${esc(photoLimit)} MiB、${esc((policy.photo_max_pixels/10000).toLocaleString('zh-CN'))} 万像素。开发环境由管理员核对留存。</p>
+        <p class="muted" id="source-photo-limit">每次 1 张 JPEG 或 PNG，最多 ${esc(photoLimit)} MiB、${esc((policy.photo_max_pixels/10000).toLocaleString('zh-CN'))} 万像素。</p>
       </div>`:''}
       <details><summary>填写来源信息（可选）</summary>
         <div class="fields section-note">
@@ -35,31 +35,38 @@ function sourceForm(policy){
           ${field('备注','note','','maxlength="500"')}
         </div>
       </details>
-      <div class="actions"><button class="primary" type="submit">保存原文</button></div>
+      <div class="actions"><button class="primary" type="submit" value="extract">保存并生成草稿</button><button type="submit" value="save">仅保存原件</button></div>
+      <span id="import-progress" role="status"></span>
     </form>
   </section>`;
 }
 
-function sourceList(result,offset,canWrite,shared=false){
-  const page='#sources?'+(shared?'scope=shared&amp;':'')+'offset=';
-  const rows=result.items.map(row=>`<article class="row">
-    <div><h3>${esc(row.source_label||sourceKinds[row.source_kind]||(row.material_type==='photo'?'售后照片':'售后原文'))}</h3>
-    <p>保存于 ${stamp(row.submitted_at)}${row.page_label?' · '+esc(row.page_label):''}</p>
-    ${!shared&&row.can_delete===false?'<p class="muted">已关联档案或任务，保留原件。</p>':''}</div>
-    <div class="actions"><a class="button" href="#source?id=${encodeURIComponent(row.id)}">查看原件</a>
-      ${canWrite&&row.can_delete?`<button type="button" data-remove-source="${esc(row.id)}">删除</button>`:''}</div>
-  </article>`).join('');
-  return `${rows||`<p class="state">${shared?'这一页没有授权给你的来源。':'这一页没有来源。'}</p>`}
+function sourceList(result,offset,canWrite,shared,view){
+  const page='#sources?'+(shared?'scope=shared&amp;':'')+'view='+view+'&amp;offset=';
+  const rows=result.items.map(row=>{
+    const done=row.total>0&&row.archived===row.total;
+    const title=row.source_label||sourceKinds[row.source_kind]||(row.material_type==='photo'?'照片':'文字资料');
+    const progress=view==='tickets'?'工单原件':done?'已归档':row.total?'待核对':'待整理';
+    return `<article class="import-row"><div>
+      <h3>${esc(title)} <small class="import-state ${done||view==='tickets'?'finished':''}">${progress}</small></h3>
+      <small>${stamp(row.submitted_at)}${row.page_label?' · '+esc(row.page_label):''}${row.total?' · 已归档 '+row.archived+' / '+row.total+' 条':''}</small></div>
+      <div class="actions"><a class="button" href="#source?id=${encodeURIComponent(row.id)}">${done||view==='tickets'||!canWrite?'查看原件':'继续整理'}</a>
+      ${canWrite&&!shared&&row.can_delete?`<button type="button" data-remove-source="${esc(row.id)}">删除</button>`:''}</div>
+    </article>`;
+  }).join('');
+  return `${rows||'<p class="state">暂无符合条件的资料。</p>'}
       <div class="actions">${offset>0?`<a class="button" href="${page+Math.max(0,offset-50)}">上一页</a>`:''}
-      ${result.next_offset!==null?`<a class="button" href="${page+esc(result.next_offset)}">下一页</a>`:''}</div>`;
+      ${result.next_offset!=null?`<a class="button" href="${page+esc(result.next_offset)}">下一页</a>`:''}</div>`;
 }
 
 async function sourcesPage(params){
   const route=location.hash;
-  if(!hasPermission('service.read'))throw new Error('当前账号无权查看售后来源。');
+  if(!hasPermission('service.read'))throw new Error('当前账号无权查看原始资料。');
   const offset=Math.max(0,Number.parseInt(params.get('offset'),10)||0);
   const shared=params.get('scope')==='shared';
-  const listPath='/sources?offset='+offset+(shared?'&scope=shared':'');
+  const views={all:'全部',pending:'待整理',archived:'已归档',...(!shared?{tickets:'工单原件'}:{})};
+  const view=Object.hasOwn(views,params.get('view'))?params.get('view'):'all';
+  const listPath='/sources?offset='+offset+'&view='+view+(shared?'&scope=shared':'');
   const [policy,result]=await Promise.all([!shared&&hasPermission('service.draft')?api('/sources/policy'):null,api(listPath)]);
   if(route!==location.hash)return;
   const supportsReview=result.supports_review_access;
@@ -67,11 +74,13 @@ async function sourcesPage(params){
     location.hash='sources';
     return;
   }
-  shell('售后来源',supportsReview?'保存、查阅和移交售后材料':'保存和查阅自己提交的文字和照片',`<div class="grid ${policy?'opening-grid':''}">${policy?sourceForm(policy):''}
-    <section class="panel">${supportsReview?`<nav class="actions" aria-label="来源范围">
-      <a class="button ${shared?'':'primary'}" href="#sources" ${shared?'':'aria-current="page"'}>我的来源</a>
-      <a class="button ${shared?'primary':''}" href="#sources?scope=shared" ${shared?'aria-current="page"':''}>授权给我</a>
-    </nav>`:'<h2>我的来源</h2>'}<div id="source-list">${sourceList(result,offset,!!policy,shared)}</div></section></div>`,'',true);
+  shell('导入历史资料','先保存原件，再核对客户与工作类型。确认归档后更新客户分类，不产生新工单或费用。',`<div class="grid ${policy?'opening-grid':''}">${policy?sourceForm(policy):''}
+    <section class="panel"><div class="fee-query-heading"><h2>${shared?'授权给我':'导入记录'}</h2>
+      <div class="actions">${shared?'<a href="#sources">返回导入记录</a>':result.has_shared?'<a href="#sources?scope=shared">授权给我</a>':''}
+      <a href="#task-center?kind=service">历史整理任务</a></div></div>
+      <nav class="customer-views import-tabs" aria-label="资料状态">${Object.entries(views).map(([key,title])=>
+        `<a href="#sources?${shared?'scope=shared&amp;':''}view=${key}" ${view===key?'aria-current="page"':''}>${title}</a>`).join('')}</nav>
+      <div id="source-list">${sourceList(result,offset,hasPermission('service.draft'),shared,view)}</div></section></div>`,'',true);
   if(!policy)return;
   const list=$('#source-list');
   list.onclick=async event=>{
@@ -84,7 +93,7 @@ async function sourcesPage(params){
         button.closest('article').remove();
         try{
           const fresh=await api(listPath);
-          if(list.isConnected)list.innerHTML=sourceList(fresh,offset,true);
+          if(list.isConnected)list.innerHTML=sourceList(fresh,offset,true,shared,view);
         }catch{
           if(list.isConnected)notify('来源已删除。列表暂时无法刷新。');
         }
@@ -101,7 +110,7 @@ async function sourcesPage(params){
     $('#source-photo-fields').hidden=!isPhoto;
     original.disabled=isPhoto;
     photo.disabled=!isPhoto;
-    form.querySelector('button[type="submit"]').textContent=isPhoto?'保存照片':'保存原文';
+
   };
   let previousBody, requestId;
   form.onsubmit=async event=>{
@@ -112,28 +121,43 @@ async function sourcesPage(params){
     delete body.material_type;
     delete body.photo;
     if(isPhoto&&(!file||file.size>policy.photo_max_bytes)){notify('请选择符合大小限制的照片。');return;}
-    if(!isPhoto&&!body.text.trim()){notify('请填写售后原文。');return;}
+    if(!isPhoto&&!body.text.trim()){notify('请填写资料原文。');return;}
     for(const name of ['source_kind','source_label','page_label','message_time','note']){
       body[name]=body[name].trim()||null;
     }
     if(body.message_time)body.message_time+='+08:00';
+    const generate=event.submitter?.value==='extract';
+    const progress=$('#import-progress');
+    progress.textContent='正在保存原件…';
     try{
       const saved=await FormState.freezeWhile(form,async()=>{
         if(file)body.image_base64=await photoBase64(file);
         const contents=JSON.stringify(body);
         if(previousBody!==contents){previousBody=contents;requestId=crypto.randomUUID();}
-        return api(isPhoto?'/sources/photos':'/sources','POST',{...body,request_id:requestId});
+        const row=await api(isPhoto?'/sources/photos':'/sources','POST',{...body,request_id:requestId});
+        if(generate&&row?.id){
+          progress.textContent='原件已保存，正在生成草稿…';
+          try{await api('/sources/'+encodeURIComponent(row.id)+'/drafts/extract','POST');}
+          catch(error){
+            const hint=error.status===422?'未识别出分行填写的客户资料。':'草稿生成结果待核实。';
+            progress.innerHTML=`原件已保存。${hint}<a href="#source?id=${encodeURIComponent(row.id)}">打开原件核对或手工整理</a>`;
+            return null;
+          }
+        }
+        return row;
       });
+      if(saved===null)return;
       if(!saved?.id)throw new Error('Incomplete source response');
       if(form.isConnected)location.hash='source?id='+encodeURIComponent(saved.id);
     }catch{
-      if(form.isConnected)notify('尚未核实来源保存结果。输入已保留，请核对格式后重试，或查看我的来源。');
+      progress.textContent='';
+      if(form.isConnected)notify('尚未核实来源保存结果。输入已保留，请核对格式后重试，或查看导入记录。');
     }
   };
 }
 
 function sourceMaterial(row){
-  return row.material_type==='photo'?`<h2>照片原件</h2><div id="source-image-panel" hidden><img id="source-image" class="service-photo" alt="售后来源照片"></div>
+  return row.material_type==='photo'?`<h2>照片原件</h2><div id="source-image-panel" hidden><img id="source-image" class="service-photo" alt="原始资料照片"></div>
     <div id="source-image-error" hidden><p class="state warning" role="status">原图暂不可查看。</p><button type="button" id="source-image-retry">重试读取</button></div>`
     :`<h2>原文</h2><pre class="service-source" tabindex="0">${esc(row.text)}</pre>`;
 }
@@ -219,7 +243,7 @@ function bindSourceReviewAccess(path){
 
 async function sourcePage(params){
   const route=location.hash;
-  if(!hasPermission('service.read'))throw new Error('当前账号无权查看售后来源。');
+  if(!hasPermission('service.read'))throw new Error('当前账号无权查看原始资料。');
   const id=params.get('id');
   if(!id)throw new Error('请从我的来源选择原件。');
   const path='/sources/'+encodeURIComponent(id);
@@ -229,13 +253,13 @@ async function sourcePage(params){
   const photo=row.material_type==='photo';
   const canWrite=hasPermission('service.draft');
   const canManageAccess=canWrite&&row.owned_by_viewer;
-  const entries=drafts?.items.map(draft=>`<article class="row"><div><h3>${esc(draft.fields.problem?.trim().slice(0,80)||'问题未填写')}</h3>
-    <p>${stamp(draft.created_at)} · ${draft.archive?'已归档':'第 '+esc(draft.version)+' 版'}</p></div>
+  const entries=drafts?.items.map(draft=>`<article class="row"><div><h3>${esc(draft.fields.problem?.trim().slice(0,80)||'工作内容未填写')}</h3>
+    <p>${stamp(draft.created_at)} · ${draft.archive?'已归档'+(draft.archive.work_kind?' · '+archiveKinds[draft.archive.work_kind]:''):'第 '+esc(draft.version)+' 版'}</p></div>
     <a class="button" data-draft-link href="${serviceReviewLink(row.id,draft.id)}">${draft.archive?'查看归档结果':'打开草稿'}</a></article>`).join('');
   const draftPage='#source?id='+encodeURIComponent(row.id)+'&amp;offset=';
-  shell('来源原件',photo?'售后来源照片':'售后来源文字',`<div class="grid opening-grid">
+  shell('来源原件',photo?'原始资料照片':'原始资料文字',`<div class="grid opening-grid">
     <section class="panel">${sourceMaterial(row)}</section>
-    <div class="grid"><section class="panel"><h2>该来源的草稿</h2><p>历史资料仅归档。需要派工时，在历史档案中展开对应记录创建工单。</p><a href="#tickets?view=history">历史档案</a>
+    <div class="grid"><section class="panel"><h2>该来源的草稿</h2><p>打开草稿核对客户和工作类型，确认归档后更新客户分类。</p><a href="#tickets?view=history">查看历史记录</a>
       ${drafts?entries||'<p class="muted">这一页没有草稿。</p>':'<p class="state warning" role="status">草稿列表暂时无法读取。</p>'}
       <div class="actions">
         ${canWrite&&!row.extracted_count?`<button class="primary" id="extract-service-drafts" type="button">${photo?'识别照片生成草稿':'从文字生成草稿'}</button>`:''}
@@ -277,7 +301,7 @@ async function sourcePage(params){
 }
 
 const serviceReviewFields=[
-  ['problem','问题描述',4000,true],['customer_name','客户称呼',100],['phone','手机号',100],
+  ['problem','工作内容或问题描述',4000,true],['customer_name','客户称呼',100],['phone','手机号',100],
   ['address','服务地址',500,true],['model','设备型号',100],['error_code','故障码',100],
   ['treatment','处理方法',4000,true],['parts','更换配件',4000,true],['result','实际结果',4000,true],
 ];
@@ -300,7 +324,7 @@ async function sourceDraftReviewPage(params){
   const sourceId=params.get('source'), draftId=params.get('draft');
   const canWrite=hasPermission('service.draft');
   if(!sourceId||!hasPermission('service.read')||(!draftId&&!canWrite)){
-    throw new Error('请从有权查看的售后来源进入草稿。');
+    throw new Error('请从有权查看的原始资料进入草稿。');
   }
   const sourcePath='/sources/'+encodeURIComponent(sourceId), draftsPath=sourcePath+'/drafts';
   const [source,saved]=await Promise.all([api(sourcePath),draftId?api(draftsPath+'/'+encodeURIComponent(draftId)):null]);
@@ -310,7 +334,7 @@ async function sourceDraftReviewPage(params){
   const fields=draft?.fields||{};
   const extra=serviceReviewFields.slice(6);
   const showExtra=extra.some(([name])=>fields[name]||fields.uncertain_fields?.includes(name));
-  shell('售后草稿核对',draft?.archive?'查看归档回执和原件':'对照原件填写，每条记录单独保存',`<div class="grid service-compare service-review">
+  shell('核对历史资料',draft?.archive?'查看归档回执和原件':'对照原件填写，每条记录单独保存',`<div class="grid service-compare service-review">
     <section class="panel service-review-original">${sourceMaterial(source)}
       ${source.source_label||source.page_label?`<p class="muted">${esc([source.source_label,source.page_label].filter(Boolean).join(' · '))}</p>`:''}
     </section>
@@ -321,12 +345,12 @@ async function sourceDraftReviewPage(params){
           ${writable?'<p class="muted">不确定的字段可以留空或标记为待核对。</p>':''}
           ${serviceReviewFields.slice(0,6).map(item=>serviceReviewField(fields,item)).join('')}
           <div>
-            <label class="field"><span>维修日期精度</span><select name="repair_date_precision">
+            <label class="field"><span>服务日期精度</span><select name="repair_date_precision">
               ${[['unknown','未知'],...Object.entries(repairDateFormats).map(([key,[label]])=>[key,label])]
                 .map(([key,label])=>`<option value="${key}" ${(fields.repair_date_precision||'unknown')===key?'selected':''}>${label}</option>`).join('')}
             </select></label>
-            <div id="service-repair-date">${field('维修日期','repair_date',fields.repair_date,'maxlength="10" autocomplete="off"')}</div>
-            ${serviceReviewFlag(fields,'repair_date','维修日期')}
+            <div id="service-repair-date">${field('服务日期','repair_date',fields.repair_date,'maxlength="10" autocomplete="off"')}</div>
+            ${serviceReviewFlag(fields,'repair_date','服务日期')}
           </div>
           <details ${showExtra?'open':''}><summary>处理方法、配件与实际结果</summary>
             <div class="fields">${extra.map(item=>serviceReviewField(fields,item)).join('')}</div>

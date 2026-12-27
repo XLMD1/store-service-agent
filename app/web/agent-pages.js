@@ -1,6 +1,6 @@
 'use strict';
 const agentStates={processing:'处理中',missing:'待补信息',awaiting_confirmation:'待人工确认',awaiting_verification:'待结果核验',completed:'已完成',failed:'暂未完成',cancelled:'已取消未提交部分'};
-const agentActions={query_inventory:'库存查询',query_reservations:'留货管理',query_statistics:'进货统计',query_ledger:'库存流水',inventory_opening:'期初建账',inventory_inbound:'入库登记',inventory_outbound:'普通出库',reservation_create:'办理留货',reservation_pickup:'预留提货',reservation_cancel:'取消留货',inventory_adjustment:'盘点调整',inventory_correction:'原单数量更正'};
+const agentActions={query_inventory:'库存查询',query_reservations:'留货管理',query_statistics:'进货统计',query_ledger:'库存流水',inventory_opening:'登记初始库存',inventory_inbound:'入库登记',inventory_outbound:'普通出库',reservation_create:'办理留货',reservation_pickup:'预留提货',reservation_cancel:'取消留货',inventory_adjustment:'盘点调整',inventory_correction:'原单数量更正'};
 let agentPageVersion=0;
 const agentRuns=new Set();
 
@@ -101,9 +101,9 @@ function bindAgentCalendar(month,selected,tasks){
 function dailyOverview(owner){
   const stats=$('#daily-stats'), panel=$('#daily-main'), fees=$('#daily-fees');
   const card=(label,value,note,symbol,href)=>`<a class="panel" href="${href}">
-    <span>${label}</span><strong${symbol==='wallet'&&value.length>8?' class="long-amount"':''}>${value}</strong><small>${note}</small>
+    <span>${label}</span><strong${symbol==='wallet'&&value.length>6?' class="long-amount"':''}>${value}</strong><small>${note}</small>
     ${icon('spot-'+symbol)}</a>`;
-  const row=(label,n,state)=>`<a class="daily-row" href="#work-fees?state=${state}">${icon('wallet')}${label}<b>${n}</b>${icon('chevron')}</a>`;
+  const row=(label,n,state)=>`<a class="daily-row" href="#work-fees?state=${state}">${icon('wallet')}${label}<b class="${n>0?'has-todo':''}">${n}</b>${icon('chevron')}</a>`;
   api('/work-fees/overview').then(data=>{
     if(!stats.isConnected)return;
     if(owner){fees.innerHTML=row('待审核工费',data.review,'review');return;}
@@ -123,13 +123,13 @@ function dailyOverview(owner){
     if(!stats.isConnected)return;
     const metric=(label,key,unit,symbol)=>{
       const c=changes[key], value=current.metrics[key];
-      const note=!c?'建账覆盖不足':!c.delta?'与昨日持平':'较昨日 '+(c.delta>0?'↑ ':'↓ ')+Math.abs(c.delta)+unit;
+      const note=!c?'库存记录不足':!c.delta?'与昨日持平':'较昨日 '+(c.delta>0?'↑ ':'↓ ')+Math.abs(c.delta)+unit;
       return card(label,value==null?'—':value+` <i>${unit}</i>`,note,symbol,'#business-report');
     };
     stats.innerHTML=metric('今日入库','inbound','件','stock')+metric('今日出库','total_out','件','box')+
       metric('新增档案','archived','条','archive')+card('当前待付',feeMoney(snapshot.payable_cents),'已确认未付工费','wallet','#work-fees?state=payable');
     panel.innerHTML=`<div class="daily-head"><h2>进出库趋势</h2><div><button data-days="7">近 7 天</button><button data-days="30">近 30 天</button></div></div>
-      <div id="daily-chart" aria-live="polite"></div>`;
+      <div id="daily-chart" class="business br-trend"></div>`;
     const chart=$('#daily-chart'),buttons=panel.querySelectorAll('[data-days]');
     let request=0;
     async function draw(days){
@@ -142,27 +142,10 @@ function dailyOverview(owner){
         const data=await api('/reports/business?period=custom&details=true&start='+start+'&end='+end);
         if(seq!==request||!chart.isConnected)return;
         if(data.current.metrics.inbound==null){
-          chart.innerHTML=`<div class="daily-empty">${icon('stock')}该时段暂无已建账库存。</div>`;
+          chart.innerHTML=`<div class="daily-empty">${icon('stock')}该时段暂无库存记录。</div>`;
           return;
         }
-        const trend=data.details.trend;
-        const noActivity=trend.every(r=>r.inbound===0&&r.total_out===0);
-        const max=Math.max(4,Math.ceil(Math.max(...trend.flatMap(r=>[r.inbound,r.total_out]))/4)*4);
-        const x=i=>i*580/(days-1),y=v=>160-160*v/max;
-        const line=(key,color)=>{
-          const points=trend.map((r,i)=>x(i)+','+y(r[key])).join(' ');
-          return `<defs><linearGradient id="trend-${key}" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".14"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
-            <polygon points="0,160 ${points} 580,160" fill="url(#trend-${key})"/>
-            <polyline points="${points}" stroke="${color}" fill="none" stroke-linejoin="round" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
-            ${days===7?trend.map((r,i)=>`<circle cx="${x(i)}" cy="${y(r[key])}" r="3" fill="white" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>`).join(''):''}`;
-        };
-        chart.innerHTML=`<div class="daily-key"><span>入库</span><span>出库</span><small>单位：件 ${data.current.coverage==='partial'?'· 仅已建账部分':''}</small></div>
-          <div class="daily-plot">${noActivity?'<span>暂无进出库记录</span>':''}<div>${[4,3,2,1,0].map(n=>'<small>'+n*max/4+'</small>').join('')}</div>
-          <svg viewBox="0 0 580 160" preserveAspectRatio="none" role="img" aria-label="本期入库 ${data.current.metrics.inbound} 件，出库 ${data.current.metrics.total_out} 件">
-          ${[0,40,80,120,160].map(v=>`<path d="M0 ${v}h580" stroke="#dce5e8" stroke-dasharray="4 4"/>`).join('')}
-          ${line('inbound','#00897b')}${line('total_out','#e28a37')}
-          ${trend.map((r,i)=>`<rect x="${Math.max(0,x(i-.5))}" width="${x(i===0||i===days-1 ? 0.5 : 1)}" height="160" fill="transparent"><title>${r.start} 入库 ${r.inbound} 件，出库 ${r.total_out} 件</title></rect>`).join('')}</svg>
-          <div>${[0,1,2,3,4,5,6].map(n=>'<small>'+trend[Math.round(n*(days-1)/6)].start.slice(5).replace('-','/')+'</small>').join('')}</div></div>`;
+        renderHomeTrend(chart,data);
       }catch{if(seq===request)chart.textContent='趋势读取失败，请重新选择时间范围。';}
     }
     buttons.forEach(b=>b.onclick=()=>draw(Number(b.dataset.days)));
@@ -182,7 +165,8 @@ function pendingTasks(tasks){
 }
 
 function centerTabs(current){
-  const tabs=[['activity','#task-center','业务记录'],['tasks','#task-center?view=tasks','智能任务'],['pending','#pending','待处理草稿']];
+  const tabs=[['activity','#task-center','业务记录'],['tasks','#task-center?view=tasks','智能任务']];
+  if(hasPermission('inventory.read'))tabs.push(['pending','#pending','待处理草稿']);
   return `<nav class="center-tabs" aria-label="业务中心">${tabs.map(([id,href,label])=>
     `<a href="${href}" ${id===current?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`;
 }
@@ -191,20 +175,21 @@ function activityRow(row,compact=false){
   const id=encodeURIComponent(row.id);
   const links={stock:'#ledger?document='+id,sale:'#sales?order='+id,ticket:'#tickets?id='+id,
     bill:'#service-search?customer='+id+'&entry='+encodeURIComponent(row.entry),fee:'#work-fee?id='+id};
-  const stock={opening:'期初建账',inbound:'入库',outbound:'出库',direct:'直接出库',reserve:'留货',pickup:'提货',
+  const stock={opening:'登记初始库存',inbound:'入库',outbound:'出库',direct:'直接出库',reserve:'留货',pickup:'提货',
     cancel:'取消留货',adjustment:'盘点调整',correction:'原单更正'};
   let title=stock[row.kind];
   if(row.group==='ticket')title=({new:'新建工单',collection:'师傅代收',...ticketAction})[row.kind];
   if(row.group==='fee')title='工费 · '+feeEvents[row.kind];
   if(row.group==='bill')title=row.kind==='deposit'?'留货预付款':billKinds[row.kind];
   const amount=row.amount!=null?`<strong>${['sale','stock'].includes(row.group)?'货款 ':''}${feeMoney(row.amount)}</strong>`:'';
+  const symbol=icon(({fee:'wallet',bill:'file',ticket:'clipboard',sale:'cart',stock:'box'})[row.group]);
   if(compact)return `<a class="recent-entry" href="${links[row.group]}" data-category="${row.group}">
+    ${symbol}
     <b>${esc(title)}</b><span>${esc(row.summary)} ${amount}</span>
     <small>${esc(row.actor)}</small><time>${row.day.slice(5).replace('-','/')} ${row.time.slice(0,5)}</time>${icon('chevron')}</a>`;
   return `<a class="activity-row" href="${links[row.group]}" data-category="${row.group}">
-    <span class="activity-clock">${row.time.slice(0,5)||'仅日期'}</span>
-    <span class="activity-info"><b>${esc(title||'业务记录')}</b>${amount}
-      <span>${esc(row.summary)}</span><small>经办人 · ${esc(row.actor)}</small></span>${icon('chevron')}</a>`;
+    ${symbol}<span class="activity-info"><b>${esc(title||'业务记录')}</b>${amount}
+      <span>${esc(row.summary)}</span><small><span class="activity-clock">${row.time.slice(0,5)||'仅日期'}</span>经办人 · ${esc(row.actor)}</small></span>${icon('chevron')}</a>`;
 }
 
 async function activityPage(params,version,route){
@@ -290,7 +275,7 @@ async function taskCenterPage(){
   const tasks=pending?pendingTasks(merged):merged.filter(t=>status==='all'||t.state===status);
   const tabs=(key,values,active)=>`<div class="workbench-modes" role="group" aria-label="${key==='kind'?'任务类型':'任务状态'}">
     ${Object.entries(values).map(([value,label])=>`<button data-filter="${key}" value="${value}" aria-pressed="${value===active}">${label}</button>`).join('')}</div>`;
-  shell('业务中心','查看并继续处理本人创建的库存和售后任务',`${centerTabs('tasks')}<section class="panel task-center">
+  shell('业务中心','查看并继续处理本人创建的任务',`${centerTabs('tasks')}<section class="panel task-center">
     ${tabs('kind',types,kind)}${tabs('status',statuses,status)}
     ${failed?'<p class="state warning">部分任务读取失败，请重试。</p><button id="center-retry">重试</button>':''}
     ${pending?`<h2>全部月份 · 待处理 ${tasks.length} 项</h2>${agentTaskRows(tasks,{empty:failed?'':'暂无待处理任务。'})}`:
@@ -331,19 +316,18 @@ async function agentHomePage(){
   const pendingFailed=[stockPending,servicePending].some(result=>result.status==='rejected');
   const ticketState=owner?'new':'scheduled';
   const ticketCount=tickets.value?.items?.filter(t=>!t.voided&&t.state===ticketState).length;
-  const todo=(link,symbol,label,count)=>`<a class="daily-row" href="${link}">${icon(symbol)}${label}<b>${count??'暂不可用'}</b>${icon('chevron')}</a>`;
+  const todo=(link,symbol,label,count)=>`<a class="daily-row" href="${link}">${icon(symbol)}${label}<b class="${count>0?'has-todo':''}">${count??'暂不可用'}</b>${icon('chevron')}</a>`;
   const shortcuts=[
     [hasPermission('work_fee.manage'),'sales','cart','客户要货'],
     [stockAllowed&&owner,'reservations','clock','留货管理'],
     [serviceAllowed&&owner,'service-search','people','客户管理'],
-    [serviceAllowed&&(owner||hasPermission('work_fee.report')),'tickets','clipboard',owner?'售后工单':'我的工单'],
+    [serviceAllowed&&(owner||hasPermission('work_fee.report')),'tickets','clipboard',owner?'服务工单':'我的工单'],
     [stockAllowed,'inventory','stock','查库存'],[stockAllowed&&canInbound(),'inbound','enter','登记入库'],
     [!!outboundEntry(),outboundEntry().slice(1),'exit','出库'],
     [hasPermission('repair.answer'),'repair-assistant','wrench','维修辅助'],
     [owner,'business-report','chart','经营报表'],
-    [serviceAllowed,'sources','archive','原始资料'],
     [hasPermission('knowledge.read'),'knowledge','book','维修资料'],
-    [hasPermission('work_fee.manage')||hasPermission('work_fee.report'),'work-fees','wallet',owner?'工费台账':'我的工费'],
+    [hasPermission('work_fee.manage')||hasPermission('work_fee.report'),'work-fees','wallet',owner?'工费账本':'我的工费'],
     [stockAllowed&&!owner,'reservations','clock','留货管理'],
     [stockAllowed&&!owner,'statistics','chart','进货统计'],
 
@@ -501,9 +485,9 @@ async function agentSettingsPage(){
 }
 function agentQueryResult(action,result){
   if(action==='query_inventory')return inventoryResults(result);
-  if(action==='query_statistics')return `<h3>已登记有效进货</h3><p class="task-total">${esc(result.total_quantity)} 台</p><p class="muted">查询截至：${stamp(result.queried_at)}；期初与盘点不计进货。</p>${result.coverage.map(row=>`<p>${esc(row.warehouse.name)} · ${esc(row.model.name)}：${esc(coverageNames[row.coverage_status]||'覆盖范围待核对')}</p>`).join('')}<table class="impact"><thead><tr><th>分组</th><th>有效进货</th></tr></thead><tbody>${result.groups.map(row=>`<tr><td>${esc(row.label)}</td><td>${esc(row.quantity)}台</td></tr>`).join('')}</tbody></table>`;
+  if(action==='query_statistics')return `<h3>已登记有效进货</h3><p class="task-total">${esc(result.total_quantity)} 台</p><p class="muted">查询截至：${stamp(result.queried_at)}；原有库存与盘点不计进货。</p>${result.coverage.map(row=>`<p>${esc(row.warehouse.name)} · ${esc(row.model.name)}：${esc(coverageNames[row.coverage_status]||'覆盖范围待核对')}</p>`).join('')}<table class="impact"><thead><tr><th>分组</th><th>有效进货</th></tr></thead><tbody>${result.groups.map(row=>`<tr><td>${esc(row.label)}</td><td>${esc(row.quantity)}台</td></tr>`).join('')}</tbody></table>`;
   if(action==='query_reservations')return result.reservations.map(row=>`<article class="reservation"><h3>${esc(row.warehouse.name)} · ${esc(row.model.name)}</h3>${reservationDetails(row)}</article>`).join('')||'<p class="state">当前查询没有匹配的未提预留。</p>';
-  return result.ledger.slice(0,50).map(row=>`<article class="row"><div><h3>${esc(({opening:'期初',inbound:'入库',outbound:'出库',reserve:'留货',pickup:'提货',cancel:'取消',adjustment:'盘点',correction:'更正'})[row.kind]||'库存事件')} · 有效${esc(row.quantity)}台</h3><p>${esc(occurredText(row.occurred))}</p><p>${esc(row.basis_note)}</p><p class="receipt-id">原单：${esc(row.business_id)}</p></div></article>`).join('')||'<p class="state">当前范围没有已登记流水。</p>';
+  return result.ledger.slice(0,50).map(row=>`<article class="row"><div><h3>${esc(({opening:'原有库存',inbound:'入库',outbound:'出库',reserve:'留货',pickup:'提货',cancel:'取消',adjustment:'盘点',correction:'更正'})[row.kind]||'库存事件')} · 有效${esc(row.quantity)}台</h3><p>${esc(occurredText(row.occurred))}</p><p>${esc(row.basis_note)}</p><p class="receipt-id">原单：${esc(row.business_id)}</p></div></article>`).join('')||'<p class="state">当前范围没有已登记流水。</p>';
 }
 function agentDraftHref(draft){
   const page=correctionNames[draft.kind]?'correction':movementTypes[draft.kind]?'movement':draft.kind==='inventory_inbound'?'inbound':'opening';
@@ -513,10 +497,10 @@ function agentItemView(item,index,showForm){
   const draft=item.draft,p= draft?.parameters||{},preview=draft?.preview;
   if(!showForm&&draft&&item.state==='missing'&&!preview&&!Object.values(item.candidates||{}).some(rows=>rows.length))return '';
   const name=agentActions[item.action]||'库存事项';
-  let content=item.action==='inventory_opening'&&!draft?'<a class="button" href="#opening">到期初建账表单逐笔核对</a>':'';
+  let content=item.action==='inventory_opening'&&!draft?'<a class="button" href="#opening">登记初始库存并逐笔核对</a>':'';
   if(item.state==='completed'&&item.result){const receipt=item.result;content=item.action.startsWith('query_')?agentQueryResult(item.action,receipt):`<div class="state success">已登记，以原操作回执为准。</div>${receipt.balance?metrics(receipt.balance):''}<p class="receipt-id">原单：${esc(receipt.business_id)}<br>操作：${esc(receipt.operation_id)}</p><p class="muted">这是提交时结果；最新库存请重新查询。</p>`;}
   else if(draft){const warehouse=preview?.warehouse?.name||state.warehouses.find(row=>row.id===p.warehouse_id)?.name;const model=preview?.model?.name||state.models.find(row=>row.id===p.model_id)?.name;
-    content=`<p><strong>${esc(warehouse||'按原单库房')} · ${esc(model||'按原单型号')}</strong></p>${preview?.customer?`<p>客户：${esc(preview.customer.display_name)} · ${esc(preview.customer.phone||'联系方式未知')} · ${esc(preview.customer.address||'地址未知')}</p>`:''}${preview?.reservation?reservationDetails(preview.reservation):''}<p class="muted">${p.occurred?esc(occurredText(p.occurred)):p.t0?'T0：'+stamp(p.t0):'发生时间按原单保留'}</p><p>${['inventory_inbound','inventory_outbound','reservation_create'].includes(draft.kind)?'备注':'依据'}：${esc(p.basis_note||(['inventory_inbound','inventory_outbound','reservation_create'].includes(draft.kind)?'未填写（可选）':'待补'))}</p>${preview?preview.before?inboundImpact(preview):metrics(preview):'<p class="state warning">资料尚未补齐，不能确认。</p>'}`;
+    content=`<p><strong>${esc(warehouse||'按原单库房')} · ${esc(model||'按原单型号')}</strong></p>${preview?.customer?`<p>客户：${esc(preview.customer.display_name)} · ${esc(preview.customer.phone||'联系方式未知')} · ${esc(preview.customer.address||'地址未知')}</p>`:''}${preview?.reservation?reservationDetails(preview.reservation):''}<p class="muted">${p.occurred?esc(occurredText(p.occurred)):p.t0?'开始记录时间：'+stamp(p.t0):'发生时间按原单保留'}</p><p>${['inventory_inbound','inventory_outbound','reservation_create'].includes(draft.kind)?'备注':'依据'}：${esc(p.basis_note||(['inventory_inbound','inventory_outbound','reservation_create'].includes(draft.kind)?'未填写（可选）':'待补'))}</p>${preview?preview.before?inboundImpact(preview):metrics(preview):'<p class="state warning">资料尚未补齐，不能确认。</p>'}`;
     if(showForm)content+=`<a class="button" href="${agentDraftHref(draft)}">改用表单核对</a>`;
     if(item.state==='awaiting_confirmation'&&draft.operation_id)content+=`<form data-agent-confirm="${item.id}" class="fields section-note">${check('我已核对本笔对象、来源依据、时间和以上数量，确认正式登记。')}<button class="primary">确认${name}</button></form>`;
   }

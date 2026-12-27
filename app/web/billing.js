@@ -9,7 +9,7 @@ const billDate=(label='实际日期')=>field(label,'day',billDay(),'required max
 const billSelect=(label,name,items)=>`<label class="field">${label}<select name="${name}" required data-native-select>
   ${items.map(([key,text])=>`<option value="${esc(key)}">${esc(text)}</option>`).join('')}</select></label>`;
 
-function billDialog(title,fields,path,body,done){
+function openBillForm(title,fields){
   const dialog=document.createElement('dialog');
   dialog.className='customer-editor bill-dialog';
   dialog.setAttribute('aria-label',title);
@@ -20,6 +20,11 @@ function billDialog(title,fields,path,body,done){
   const f=dialog.querySelector('form');
   f.querySelector('.customer-tools [type=button]').onclick=()=>dialog.close();
   dialog.onclose=()=>dialog.remove();
+  dialog.showModal();
+  return f;
+}
+function billDialog(title,fields,path,body,done){
+  const f=openBillForm(title,fields),dialog=f.closest('dialog');
   let previous,id;
   f.onsubmit=async e=>{
     e.preventDefault();
@@ -33,13 +38,24 @@ function billDialog(title,fields,path,body,done){
       done(response);
     }catch(error){dialog.oncancel=null;f.querySelector('[role=alert]').textContent=error.message;}
   };
-  dialog.showModal();
   return f;
 }
 
 function bindBatchPay(panel,rows,refresh){
   const box=panel.querySelector('#batch-pay');
   panel.onchange=()=>{
+    const reviews=[...panel.querySelectorAll('[data-approve]:checked')].map(c=>rows.find(r=>r.id===c.dataset.approve));
+    if(reviews.length){
+      if(panel.querySelector('[data-pay]:checked')||new Set(reviews.map(r=>r.worker_id)).size!==1){
+        box.textContent='请分开核对与付款，每次选择一位师傅。';return;
+      }
+      const title=reviews[0].worker_name+' · '+reviews.length+' 笔 · '+feeMoney(reviews.reduce((n,r)=>n+r.claimed_cents,0));
+      box.innerHTML=`<button class="primary">核对申报 · ${esc(title)}</button>`;
+      box.querySelector('button').onclick=()=>billDialog('批量核对工费',
+        `<b>${esc(title)}</b><small>按申报金额确认，确认后仍需登记付款。</small>${reviews.map(r=>`<p>${r.worked_on} · ${esc(r.report.result)} · ${feeMoney(r.claimed_cents)}</p>`).join('')}`,
+        feePath+'/batch',()=>({action:'approve',items:reviews.map(r=>({fee_id:r.id,version:r.version,confirmed:true}))}),refresh);
+      return;
+    }
     const selected=[...panel.querySelectorAll('[data-pay]:checked')].map(c=>rows.find(r=>r.id===c.dataset.pay));
     if(!selected.length){box.replaceChildren();return;}
     if(new Set(selected.map(r=>r.worker_id)).size!==1){box.textContent='请一次选择同一位师傅。';return;}
@@ -136,14 +152,15 @@ async function customerBill(panel,cid,ticket=null,expanded=false){
         ${legacy.map(s=>`<article class="service-row">${esc(s.label)}
           <small class="directory-note">${s.billed?'已记货款':'待记货款'}</small></article>`).join('')}`:'';
     }
-    const remove=$('#delete-profile');
-    if(rows.length&&remove){
-      remove.disabled=true;
-      remove.closest('section').querySelector('small').textContent='已有账务记录，需保留客户和账单。';
-    }
-    const refresh=()=>customerBill(panel,cid,ticket,true);
+    const refresh=async()=>{
+      if(!ticket&&panel.isConnected){
+        const customer=await api('/tickets/customers/'+cid);
+        if(panel.isConnected)customerLifecycle(customer);
+      }
+      await customerBill(panel,cid,ticket,true);
+    };
     const act=(kind,id)=>billEntry(kind,cid,bill,refresh,id);
-    const action=(kind,id='',title=billKinds[kind])=>`<button type="button" data-kind="${kind}" data-id="${id}">${title}</button>`;
+    const action=(kind,id='',title=billKinds[kind])=>bill.archived?'':`<button type="button" data-kind="${kind}" data-id="${id}">${title}</button>`;
     const label=r=>[r.prepaid_order?'留货预付款':r.prepaid_refund?'留货退款':billKinds[r.kind],billCategories[r.category],billMethods[r.method]].filter(Boolean).join(' · ');
     const pending=bill.sources.filter(s=>s.kind==='goods').length;
     panel.innerHTML=`<div class="customer-head"><h2>客户账单</h2><div class="customer-tools">
@@ -188,24 +205,117 @@ async function customerBill(panel,cid,ticket=null,expanded=false){
 }
 
 
+function billCustomerOrders(groups,events,start){
+  const byId=new Map(events.map(e=>[e.id,e]));
+  const keys=new Set(groups.map(g=>g.id));
+  return groups.map(g=>{
+    const entries=g.ids.map(id=>byId.get(id)).reverse();
+    const title=g.title.replace(/^\d{4}-\d{2}-\d{2} · /,'').replace(/ · [a-f0-9]{8}$/i,'');
+    const status=g.voided?'已撤销':g.quote?'仅报价':g.due?(g.applied?'部分收款':'待收款'):
+      g.reserved?'已预付':g.available?'有余额':g.has_charge?'已结清':g.refunded?'已退款':'已分配';
+    const metrics=g.has_charge?[['原应收',g.gross],['退货或减免',g.credit],['已抵账',g.applied],['客户还欠',g.due]]:
+      [['收款',g.received],['已退款',g.refunded],['留货预付',g.reserved],['可用余额',g.available]];
+    return `<details class="bill-fee bill-customer" data-order="${esc(g.id)}">
+      <summary><span class="bill-fee-title">${esc(title)}
+        <small>${g.day<start?'往期 · ':''}${g.day} · 单号 ${g.id.slice(0,8)} · ${entries.length?entries.length+' 笔明细':'往期关联单'}</small></span>
+        <span class="bill-fee-state ${g.due?'pending':''}">${status}</span>
+        ${metrics.map(([label,value])=>`<span><small>${label}</small>${feeMoney(value)}</span>`).join('')}
+      </summary>
+      ${!entries.length&&g.has_charge&&g.previous_due!==g.due?`<small>本期收款分配有变化，原单欠款从 ${feeMoney(g.previous_due)} 变为 ${feeMoney(g.due)}。</small>`:''}
+      ${!entries.length&&g.previous_due===g.due?'<small>本期没有新记录，欠款从此前结转。</small>':''}
+      ${entries.map(e=>`<div class="bill-fee-line"><time>${e.day}</time><strong>${esc(e.label)}</strong>
+        <span>${esc([e.method,e.context!==g.title?e.context:'',e.note].filter(Boolean).join(' · '))}<small>账目 ${e.id.slice(0,8)}</small></span>
+        <b>${feeMoney(e.amount)}</b></div>`).join('')}
+      ${g.links.map(link=>{
+        const label=`${link.label==='抵入'?'来自':'用于'}单号 ${link.ref.slice(0,8)} · 抵账 ${feeMoney(link.amount)}`;
+        return keys.has(link.ref)?`<button type="button" class="bill-allocation" data-related="${esc(link.ref)}">${label} →</button>`:`<small>${label}</small>`;
+      }).join('')}
+    </details>`;
+  });
+}
+
+function billFeeOrders(events){
+  const orders=new Map();
+  for(const event of events){
+    if(!orders.has(event.id))orders.set(event.id,[]);
+    orders.get(event.id).push(event);
+  }
+  return [...orders.values()].map(entries=>{
+    const work=entries.find(e=>e.label==='确认工费');
+    const info=work||entries[0];
+    const sum=label=>entries.reduce((n,e)=>n+(e.label===label?e.amount:0),0);
+    const amount=work?work.amount:info.opening_due;
+    const paid=sum('支付工费'),deducted=sum('抵扣工费'),due=amount-paid-deducted;
+    const metrics=[[work?'确认工费':'此前未付',amount],['本期自扣',deducted],['门店本期已付',paid],['还需支付',due]];
+    return `<details class="bill-fee">
+      <summary><span class="bill-fee-title">${esc(info.actual_work||info.context)}
+        <small>${work?work.day:'往期 · '+info.worked_on} · ${entries.length} 笔明细</small></span>
+        <span class="bill-fee-state ${due?'pending':''}">${due?(paid||deducted?'部分结算':'未结算'):'已结清'}</span>
+        ${metrics.map(([label,value])=>`<span><small>${label}</small>${feeMoney(value)}</span>`).join('')}
+      </summary>
+      ${info.actual_work&&info.context!==info.actual_work?`<small>原工单 · ${esc(info.context)}</small>`:''}
+      ${entries.map(e=>`<div class="bill-fee-line"><time>${e.day}</time><strong>${e.label==='抵扣工费'?'师傅自扣':e.label==='支付工费'?'门店付款':'确认工费'}</strong>
+        <span>${e===work?'':esc(e.note)}</span><b>${feeMoney(e.amount)}</b></div>`).join('')}
+      <a href="${feeDetailLink(info.id)}">查看工费详情 →</a>
+    </details>`;
+  });
+}
+
 async function billingPage(){
-  const month=billDay().slice(0,7);
-  shell('账务对账','按北京时间核对客户往来和师傅工费，每月结束后可保存对账结果',`
-    <section class="panel customer-head"><label>对账月份 <input type="month" id="bill-month" value="${month}" max="${month}"></label>
-      <div class="customer-tools"><a href="#service-search">客户管理</a><a href="#work-fees">工费台账</a></div></section>
-    <div id="bill-month-view" class="grid" role="status"></div>`);
-  const picker=$('#bill-month'),root=$('#bill-month-view');
+  const params=new URLSearchParams(location.hash.split('?')[1]);
+  const views={customers:'客户对账',workers:'工费对账',suppliers:'供货商对账'};
+  const scope=['suppliers','workers'].includes(params.get('view'))?params.get('view'):'customers';
+  const tabs=`<nav class="stock-tabs bill-tabs">${Object.entries(views).map(([k,label])=>
+    `<a data-scope="${k}" href="#billing?view=${k}" ${scope===k?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`;
+  if(scope==='suppliers')return supplierPage(tabs);
+  const customer=scope==='customers',today=billDay(),first=today.slice(0,8)+'01';
+  const dates=`required max="${today}"`;
+  const businesses={all:'全部业务',goods:'要货货款',installation:'安装收费',repair:'维修收费'};
+  const selectedBusiness=Object.hasOwn(businesses,params.get('business'))?params.get('business'):'all';
+  const who=customer?'客户':'师傅',selected=params.get('person_id');
+  const people=await api('/billing/people?scope='+scope);
+  if(selected&&!people.some(p=>p.id===selected))throw new Error('未找到该账单，请从账务对账重新选择。');
+  shell(customer?views[scope]:'工费账本','起止日期均计入，按北京时间统计。选择已结束的完整月份可保存核对结果。',`${tabs}${customer?'':feeBookTabs(true)}
+    <section class="panel"><form id="bill-period">
+      ${customer?`<div class="bill-business" role="group" aria-label="业务类型">
+        ${Object.entries(businesses).map(([key,label])=>`<button type="button" data-business="${key}" aria-pressed="${key===selectedBusiness}">${label}</button>`).join('')}
+      </div>`:''}
+      <div class="field bill-person"><span>${who}</span><select name="person_id" aria-label="${who}">
+        <option value="">全部${who}</option>
+        ${people.map(p=>`<option value="${p.id}" ${p.id===selected?'selected':''}>${esc([p.name,p.phone,p.id.slice(0,8)].filter(Boolean).join(' · '))}</option>`).join('')}
+      </select></div>
+      ${field('开始日期','start',params.get('start')||first,dates,'date')}
+      ${field('结束日期','end',params.get('end')||today,dates,'date')}
+      <div class="customer-tools"><button class="primary">查询</button>
+        <button type="button" data-range="current">本月</button><button type="button" data-range="last">上月</button></div>
+      ${customer?'<a href="#service-search">客户管理</a>':''}
+    </form></section>
+    <div id="bill-period-view" class="grid" role="status"></div>`);
+  const form=$('#bill-period'),root=$('#bill-period-view');
   const columns={
-    customers:{opening:'月初欠款',charged_cents:'本月新增应收',received_cents:'已收',refunded_cents:'退款',due:'客户还欠',advance:'余额含留货预付'},
-    workers:{opening:'月初待付',confirmed:'确认工费',paid:'已付',deducted:'已扣',due:'剩余待付'}
+    customers:{opening:'此前客户欠款',charged_cents:'新增账款',received_cents:'已收金额',refunded_cents:'退款',due:'客户还欠',advance:'客户余额（含预付款）'},
+    workers:{opening:'此前欠师傅',confirmed:'已确认工费',paid:'已付工费',deducted:'已抵扣工费',due:'还需付给师傅'}
   };
+  let revision=0;
   async function load(){
-    const first=picker.value+'-01';
-    if(!picker.value||!picker.validity.valid){root.textContent='请选择有效月份。';return;}
+    const request=++revision;
+    const start=form.elements.start.value,end=form.elements.end.value;
+    if(!form.checkValidity()||start>end){root.textContent='请选择有效日期，开始日期不能晚于结束日期。';return;}
+    const range=`&start=${start}&end=${end}`;
+    const person=form.elements.person_id.value;
+    const business=customer?form.querySelector('[data-business][aria-pressed=true]').dataset.business:'all';
+    const filtered=business!=='all';
+    const typeQuery=filtered?'&business='+business:'';
+    const filter=typeQuery+(person?'&person_id='+encodeURIComponent(person):'');
+    const download=id=>`/api/billing/period?scope=${scope}${range}${typeQuery}&person_id=${id}&excel=true`;
+    for(const link of document.querySelectorAll('.bill-tabs a[data-scope]:not([data-scope=suppliers])')){
+      link.href='#billing?view='+link.dataset.scope+range+(link.dataset.scope===scope?filter:'');
+    }
+    if(request>1)history.replaceState(history.state,'','#billing?view='+scope+range+filter);
     root.textContent='正在核对…';
     try{
-      const data=await api('/billing/month?first='+first);
-      if(!root.isConnected||first!==picker.value+'-01')return;
+      const data=await api('/billing/period?scope='+scope+range+filter);
+      if(!root.isConnected||request!==revision)return;
       function table(key,rows){
         const labels=columns[key];
         return `<div class="bill-table" tabindex="0"><table><thead><tr><th>${key==='customers'?'客户':'师傅'}</th>
@@ -214,26 +324,77 @@ async function billingPage(){
             ${Object.keys(labels).map(k=>`<td data-title="${labels[k]}">${feeMoney(row[k])}</td>`).join('')}</tr>`).join('')}
           <tr><th>合计</th>${Object.keys(labels).map(k=>`<td data-title="${labels[k]}">${feeMoney(rows.reduce((n,r)=>n+r[k],0))}</td>`).join('')}</tr></tbody></table></div>`;
       }
-      root.innerHTML=`<section class="panel customer-head"><div><b>${data.changed?'与上次核对有差异':data.previous?'已核对':data.complete?'待核对':'本月进行中'}</b>
-        <small class="directory-note">${data.saved_at?'上次核对 '+stamp(data.saved_at):'按有效单据计算，未登记金额不计入'}</small></div>
-        <div class="customer-tools"><button id="bill-export">导出本月</button>
-        ${data.complete&&(!data.previous||data.changed)?'<button class="primary" id="bill-save">确认月度对账</button>':''}</div></section>
-        ${data.alerts.length?`<details class="panel"><summary>当前工费需留意 · ${data.alerts.length} 笔（不限月份）</summary>
-          ${data.alerts.map(a=>`<p><a href="${feeDetailLink(a.id)}">${esc(a.worker)} · ${a.day||'日期未定'}</a>　${a.flags.join('、')}</p>`).join('')}</details>`:''}
-        ${['customers','workers'].map(k=>`<section class="panel"><h2>${k==='customers'?'客户往来':'师傅工费'}</h2>
-          <small>${k==='customers'?'月初欠款为负数，表示客户还有余额。新增应收已减去退货和减免金额。师傅代收的钱上交时不重复计算。':'工费按工作日期统计，付款和抵扣按实际日期统计。尚未确认的申报不计入。'}</small>
-          ${table(k,data[k])}${data.changed?`<details><summary>查看上次核对</summary>${table(k,data.previous[k])}</details>`:''}</section>`).join('')}`;
-      root.querySelector('#bill-export').onclick=()=>exportBill('内部对账-'+picker.value,
-        Object.keys(columns).flatMap(k=>[[k==='customers'?'客户':'师傅','编号',...Object.values(columns[k])],
-          ...data[k].map(r=>[r.name,r.id,...Object.keys(columns[k]).map(c=>(r[c]/100).toFixed(2))])]));
+      const title=views[scope],period=start+' 至 '+end;
+      const status=data.changed?'与上次核对有差异':data.previous?'已核对':data.complete?'待核对':'';
+      const labels=filtered?{opening:'此前客户欠款',charged_cents:'新增账款',applied_net:'本期净抵账',due:'客户还欠'}:columns[scope],keys=Object.keys(labels);
+      const cutoff=new Date(Date.parse(start)-86400000).toISOString().slice(0,10);
+      const openingNote=start==='0001-01-01'?'查询开始日前无历史记录':
+        `截至 ${cutoff} ${customer?'的未结款项':'未结清的工费'}`;
+      const cards=filtered?['due','charged_cents','applied_net','opening']:customer?['due','charged_cents','received_cents','advance']:['due','confirmed','paid','deducted'];
+      const totals=Object.fromEntries(keys.map(k=>[k,data.rows.reduce((n,r)=>n+r[k],0)]));
+      const rows=[...data.rows].sort((a,b)=>b.due-a.due||(data.details[b.id]?.length||0)-(data.details[a.id]?.length||0));
+      const count=rows.reduce((n,r)=>n+(data.details[r.id]?.length||0),0);
+      function group(row,i){
+        const events=data.details[row.id]||[];
+        const orders=customer?billCustomerOrders(data.orders[row.id],events,start):billFeeOrders(events);
+        const link=customer?customerLink(row.id):'#work-fees?worker='+row.id;
+        return `<details class="sp-group" ${i===0?'open':''}><summary>
+          <span>${esc(row.name)} <small>· ${row.id.slice(0,6)}　${events.length} 笔</small></span>
+          <span>${filtered?labels.charged_cents+' '+feeMoney(row.charged_cents)+' · '+labels.applied_net+' '+feeMoney(row.applied_net):
+            customer?labels.charged_cents+' '+feeMoney(row.charged_cents)+' · '+labels.received_cents+' '+feeMoney(row.received_cents):
+            labels.confirmed+' '+feeMoney(row.confirmed)+' · '+labels.paid+' '+feeMoney(row.paid)}</span>
+          <b>${labels.due} ${feeMoney(row.due)}</b></summary>
+          <div class="sp-order">
+            <div class="bill-breakdown">${keys.map(k=>`<div><small>${labels[k]}</small><b>${feeMoney(row[k])}</b>${k==='opening'?`<small>${openingNote}</small>`:''}</div>`).join('')}</div>
+            <div class="section-head"><strong>逐单明细 · ${orders.length} ${customer?'组':'单'} · ${events.length} 笔</strong><div class="customer-tools"><a href="${link}">${customer?'客户详情':'工费账本'}</a>
+              ${!person?`<a class="button" download href="${esc(download(row.id))}">单独导出</a>`:''}</div></div>
+            ${customer&&orders.length?`<small>按原单归集，截至 ${end}。展开查看所选期间的记录，抵账金额按实际分配计算。</small>`:''}
+            ${orders.join('')||'<small>所选日期内没有新记录，余额沿用之前的金额。</small>'}
+          </div></details>`;
+      }
+      root.innerHTML=`<section class="panel sp-summary">${cards.map(k=>`<div><small>${labels[k]}</small><b>${feeMoney(totals[k])}</b></div>`).join('')}</section>
+        ${data.alerts?.length?`<details class="panel"><summary>所选期间工费需留意 · ${data.alerts.length} 笔</summary>
+          ${data.alerts.map(a=>`<p><a href="${feeDetailLink(a.id)}">${esc(a.worker)} · ${a.day}</a>　${a.flags.join('、')}</p>`).join('')}</details>`:''}
+        <section class="panel sp-list"><div class="section-head"><div><h2>${filtered?businesses[business]:customer?'客户往来':'师傅工费'} · ${rows.length} 位 · ${count} 笔</h2>
+        <small>${period} ${status} ${data.saved_at?' · 上次核对 '+stamp(data.saved_at):''}</small></div>
+        <div class="customer-tools">${!person||rows.length?`<a class="button" id="bill-export" download href="${esc(person?download(person):'/api/billing/period?scope='+scope+range+typeQuery+'&excel=true')}">${person?'导出个人账单':'导出 Excel'}</a>`:''}
+        ${data.complete&&(!data.previous||data.changed)?`<button class="primary" id="bill-save">确认本月${title}</button>`:''}</div></div>
+        <small>${filtered?'本期净抵账包含分到这类业务的收款、余额抵扣和撤销。全部收付款和未分配余额请看「全部业务」。':
+          customer?`${labels.opening} ${feeMoney(totals.opening)} · 期间退款 ${feeMoney(totals.refunded_cents)}<br>${openingNote}，含本期补录的历史欠款。负数表示客户有余额。新增账款已扣除退货和减免。欠款和余额算到结束日。`:
+          `${labels.opening} ${feeMoney(totals.opening)}<br>${openingNote}。工费按工作日统计，付款和抵扣按实际日期统计，未付金额算到结束日。`}</small>
+        ${rows.map(group).join('')||'<p class="state">截至所选日期暂无账目。</p>'}
+        ${data.changed?`<details><summary>查看上次核对</summary>${table(scope,data.previous)}</details>`:''}</section>`;
+      for(const button of root.querySelectorAll('[data-related]')){
+        button.onclick=()=>{
+          const target=button.closest('.sp-order').querySelector(`[data-order="${button.dataset.related}"]`);
+          target.open=true;
+          target.querySelector('summary').focus({preventScroll:true});
+          target.scrollIntoView({block:'center'});
+        };
+      }
       const save=root.querySelector('#bill-save');
-      if(save)save.onclick=()=>billDialog('确认 '+picker.value+' 对账','<p>保存后仍可记账。金额有变化时，可以和上次结果对比。</p>',
-        '/billing/month',()=>({first,revision:data.revision}),load);
-    }catch(error){root.textContent=error.message;}
+      if(save)save.onclick=()=>billDialog('确认 '+start.slice(0,7)+' '+title,'<p>仅保存本页的核对结果。后续金额变化可与上次结果对比。</p>',
+        '/billing/period',()=>({scope,first:start,revision:data.revision}),load);
+    }catch(error){if(request===revision)root.textContent=error.message;}
   }
-  const view=picker.closest('#main')?.viewState;
-  if(view?.month)picker.value=view.month;
-  picker.onchange=()=>{if(view)view.month=picker.value;load();};
+  form.onsubmit=e=>{e.preventDefault();load();};
+  form.oninput=e=>{
+    revision++;
+    if(e.target===form.elements.person_id){load();return;}
+    root.textContent='条件已修改，请选定'+who+'或点击查询。';
+  };
+  const businessButtons=form.querySelectorAll('[data-business]');
+  for(const button of businessButtons)button.onclick=()=>{
+    for(const option of businessButtons)option.setAttribute('aria-pressed',String(option===button));
+    load();
+  };
+  for(const button of form.querySelectorAll('[data-range]'))button.onclick=()=>{
+    const last=new Date(Date.parse(first)-86400000).toISOString().slice(0,10);
+    const previous=button.dataset.range==='last';
+    form.elements.start.value=previous?last.slice(0,8)+'01':first;
+    form.elements.end.value=previous?last:today;
+    load();
+  };
   await load();
 }
 
@@ -252,4 +413,162 @@ async function ticketBilling(panel,t,owner){
     if(link.customer_id)return customerBill(panel,link.customer_id,t.id);
     panel.innerHTML=`<a href="${serviceHistoryLink(t.contact_id)}&link=1">关联客户后登记收费</a>`;
   }catch(error){panel.textContent=error.message;}
+}
+
+const supplierStates={all:'全部',due:'待付款',refund:'待退回',missing:'待补资料',settled:'已结清'};
+const supplierActions={price:'修改进货资料',pay:'登记付款',refund:'登记收到退款',cancel:'撤销错账'};
+
+function supplierDialog(row,kind,source,refresh){
+  const edit=kind==='price',undo=kind==='cancel',limit=kind==='pay'?row.due:row.credit;
+  const entry=row.entries.find(e=>e.operation_id===source);
+  const title=edit&&row.status==='missing'?'补全进货资料':supplierActions[kind];
+  const info=`<div class="sp-context"><strong>${esc(row.supplier||'未登记供货商')} · ${esc(row.model)} × ${row.quantity} 台</strong>
+    <small>${row.day} · ${esc(row.warehouse)} · 单号 ${row.id.slice(0,8)}</small></div>`;
+  let fields;
+  if(edit){
+    fields=field('供货商','supplier',row.supplier,'required maxlength="100"'+(row.paid?' readonly':''))+
+      feeMoneyField('进货单价（元/台）','unit',row.unit==null?'':(row.unit/100).toFixed(2),true)+
+      '<strong id="sp-estimate"></strong><small>同步更新进货分析，保留修改记录。已有付款时不能更换供货商。</small>';
+  }else if(undo){
+    fields=`<strong>${entry.day} · ${supplierActions[entry.kind]} ${feeMoney(entry.amount)}</strong>
+      <small>仅撤销错误记录，保留原明细。不会实际转账。</small>`;
+  }else{
+    fields=`<strong>${kind==='pay'?'本单还需付':'本单待退回'} ${feeMoney(limit)}</strong>`+
+      field(kind==='pay'?'实际付款（元）':'实际收到退款（元）','amount',(limit/100).toFixed(2),'required inputmode="decimal" maxlength="15"')+
+      billSelect('方式','method',[['','请选择'],...Object.entries(billMethods)])+billDate()+
+      '<small>仅登记已发生的款项，可分次填写，不会实际转账。</small>';
+  }
+  const form=billDialog(title,info+fields+field(undo?'撤销原因':'备注（选填）','note','','maxlength="500"'+(undo?' required':'')),
+    '/inventory/suppliers/'+row.id,v=>{
+      const base={kind,version:row.version,sequence:row.sequence,note:v.note.trim()};
+      if(undo){
+        if(!base.note)throw new Error('请填写撤销原因。');
+        return {...base,source};
+      }
+      if(edit){
+        const supplier=v.supplier.trim(),unit_cents=feeCents(v.unit.trim());
+        if(!supplier||unit_cents==null)throw new Error('请填写供货商和单价。');
+        return {...base,purchase:{supplier,unit_cents}};
+      }
+      if(!/^\d{1,12}(\.\d{1,2})?$/.test(v.amount.trim()))throw new Error('请输入金额，最多两位小数。');
+      const amount=Math.round(Number(v.amount)*100);
+      if(amount<=0||amount>limit)throw new Error('金额须大于零且不能超过 '+feeMoney(limit));
+      return {...base,day:v.day,amount,method:v.method};
+    },refresh);
+  form.querySelector('[type=submit]').textContent=undo?'确认撤销':edit?'确认保存':'确认登记';
+  if(edit){
+    const input=form.elements.unit,estimate=form.querySelector('#sp-estimate');
+    input.oninput=()=>{
+      try{
+        const cents=feeCents(input.value.trim());
+        estimate.textContent=cents==null?'':'本单货款 '+feeMoney(cents*row.quantity);
+      }catch{estimate.textContent='请填写有效单价';}
+    };
+    input.oninput();
+  }
+}
+
+function supplierOrder(r){
+  const button=(action,label,source='')=>`<button type="button" data-action="${action}" data-source="${source}" class="${!source&&action!=='price'?'primary':''}">${label}</button>`;
+  const cancelled=new Set(r.entries.map(e=>e.source));
+  const history=r.entries.slice().reverse().map(e=>{
+    const voided=cancelled.has(e.operation_id),cash=['pay','refund'].includes(e.kind);
+    const detail=cash?feeMoney(e.amount)+' · '+billMethods[e.method]:e.purchase?
+      esc(e.purchase.supplier)+' · 单价 '+feeMoney(e.purchase.unit_cents):'原记录 '+e.source.slice(0,8);
+    return `<div class="sp-event"><div><b>${e.day||e.at.slice(0,10)} · ${supplierActions[e.kind]} ${detail} ${voided?'（已撤销）':''}</b>
+      <small>${esc(e.actor)} · ${e.at.slice(0,16).replace('T',' ')} 登记 · ${e.operation_id.slice(0,8)} ${esc(e.note)}</small></div>
+      ${cash&&!voided?button('cancel','撤销错账',e.operation_id):''}</div>`;
+  }).join('');
+  const missing=r.status==='missing';
+  return `<article class="sp-order" data-order="${r.id}"><div class="sp-line">
+    <div><strong>${esc(r.model)} × ${r.quantity} 台</strong><small>${r.day} · ${esc(r.warehouse)} · ${r.id.slice(0,8)}</small></div>
+    <div><small>本单货款</small><b>${r.total==null?'待填单价':feeMoney(r.total)}</b></div>
+    <div><small>已付净额</small><b>${feeMoney(r.paid)}</b></div>
+    <div class="sp-${r.status}"><small>${supplierStates[r.status]}</small><b>${missing?(!r.supplier?'缺供货商':'缺单价'):feeMoney(r.due||r.credit)}</b></div>
+    ${missing?button('price','补全资料'):r.due?button('pay','登记付款'):r.credit?button('refund','收到退款'):'<span class="sp-ok">已结清</span>'}
+    </div><details><summary>单据与往来记录 · ${r.entries.length}</summary>
+      <div class="sp-event"><div>进货单价 ${r.unit==null?'未登记':feeMoney(r.unit)} · ${esc(r.note||'无到货备注')}<small>入库单号 ${r.id}</small></div>
+      ${missing?'':button('price','修改资料')}</div>${history}</details></article>`;
+}
+
+async function supplierPage(tabs){
+  shell('供货商对账','按入库日查单，付款和退款统计至当前。选择开始日期可查看此前欠款。',`${tabs}
+    <section class="panel"><form id="sp-query">
+      <div class="field sp-supplier"><span>供货商</span><select name="exact_supplier" aria-label="供货商"><option value="">全部供货商</option></select></div>
+      ${field('入库日期从','start','','','date')}${field('入库日期至','end','','','date')}
+      ${billSelect('对账状态','status',Object.entries(supplierStates))}
+      <button class="primary">查询</button><button type="reset">重置</button>
+    </form></section><div id="sp-results" class="grid" aria-live="polite"></div>`);
+  const form=$('#sp-query'),root=$('#sp-results');
+  let revision=0;
+  const picker=form.elements.exact_supplier;
+  async function load(query,focus,success=false,refreshNames=false){
+    const request=++revision;
+    root.textContent='正在核对货款…';
+    try{
+      const url='/inventory/suppliers?';
+      const filters=new URLSearchParams(query);
+      const selected=filters.get('exact_supplier');
+      const all=!selected&&!filters.has('start')&&!filters.has('end')&&filters.get('status')==='all';
+      const {groups,cutoff}=await api(url+query);
+      const choices=all?groups:refreshNames?(await api(url)).groups:null;
+      if(!root.isConnected||revision!==request)return;
+      if(choices){
+        const names=choices.map(g=>g.name).filter(Boolean).sort((a,b)=>a.localeCompare(b,'zh-CN'));
+        if(selected&&!names.includes(selected))names.push(selected);
+        picker.innerHTML=`<option value="">全部供货商</option>${names.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join('')}`;
+        picker.value=selected||'';
+      }
+      function download(name){
+        const params=new URLSearchParams(query);
+        if(name)params.set('exact_supplier',name);
+        params.set('excel','true');
+        return esc('/api'+url+params.toString());
+      }
+      const sum=k=>groups.reduce((n,g)=>n+g[k],0);
+      const dueLabel=cutoff?'本期入库还需付':'还需付';
+      const opening=value=>`<div class="sp-opening">此前欠供货商 <b>${feeMoney(value)}</b><small>截至 ${cutoff} 的未付货款</small></div>`;
+      const cards=[['due',dueLabel],['total','已登记货款'],['paid','已付净额'],['credit','待退回']];
+      root.innerHTML=`${success?'<div class="state success" role="status">已保存，以下为当前筛选结果。</div>':''}<section class="panel sp-summary">${cards.map(([k,label])=>`<div><small>${label}</small><b>${feeMoney(sum(k))}</b></div>`).join('')}</section>
+        <section class="panel sp-list"><div class="section-head"><h2>进货对账 · ${groups.reduce((n,g)=>n+g.orders.length,0)} 笔</h2>
+          <div class="customer-tools"><a href="#business-report?view=stock">进货分析</a>
+          ${groups.length?`<a download class="button" href="${download(selected)}">${selected?'导出该供货商账单':'导出 Excel'}</a>`:''}</div></div>
+        ${cutoff?`<div class="sp-opening-line">${opening(sum('opening'))}<small>此前欠款按当时的有效付款和退款计算，不计入本期入库还需付。<br>对账状态只筛选本期入库单。</small></div>`:''}
+        <small>已付净额已扣除退款。${sum('missing')?`${sum('missing')} 笔资料不全，缺单价的暂不计货款。`:''}</small>
+        ${groups.map((g,i)=>`<details class="sp-group" ${focus?g.orders.some(r=>r.id===focus)?'open':'':i===0?'open':''}>
+          <summary><span>${esc(g.name||'未登记供货商')} <small>${g.orders.length} 笔</small></span>
+          <span>货款 ${feeMoney(g.total)} · 已付 ${feeMoney(g.paid)}</span>
+          <b>${dueLabel} ${feeMoney(g.due)}${g.credit?' · 待退回 '+feeMoney(g.credit):''}</b></summary>
+          ${cutoff||(!selected&&g.name)?`<div class="customer-tools sp-export">
+            ${cutoff?opening(g.opening):''}
+            ${!selected&&g.name?`<a download class="button" href="${download(g.name)}">单独导出</a>`:''}</div>`:''}
+          ${!g.orders.length?'<small class="sp-order">本期没有新入库单。清空入库日期后可查看原单和最新付款情况。</small>':''}
+          ${g.orders.map(supplierOrder).join('')}</details>`).join('')||'<p class="state">没有符合条件的入库单。可重置筛选，或前往 <a href="#inbound">入库登记</a>。</p>'}</section>`;
+      if(focus){
+        const target=[...root.querySelectorAll('[data-order]')].find(el=>el.dataset.order===focus);
+        target?.scrollIntoView({block:'nearest'});
+      }
+      root.onclick=e=>{
+        const btn=e.target.closest('button[data-action]');
+        if(!btn)return;
+        const row=groups.flatMap(g=>g.orders).find(r=>r.id===btn.closest('[data-order]').dataset.order);
+        supplierDialog(row,btn.dataset.action,btn.dataset.source,()=>{
+          load(query,row.id,true,btn.dataset.action==='price');
+        });
+      };
+    }catch(error){if(request===revision)root.textContent=error.message;}
+  }
+  const search=focus=>{
+    const query=new URLSearchParams(new FormData(form));
+    for(const key of ['start','end','exact_supplier'])if(!query.get(key))query.delete(key);
+    return load(query.toString(),focus);
+  };
+  form.onsubmit=e=>{e.preventDefault();search();};
+  form.oninput=e=>{
+    revision++;
+    if(e.target===picker&&form.checkValidity()){search();return;}
+    root.textContent='条件已修改，请选定供货商或点击查询。';
+  };
+  form.onreset=()=>setTimeout(search,0);
+  await search(new URLSearchParams(location.hash.split('?')[1]).get('order'));
 }

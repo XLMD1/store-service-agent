@@ -10,8 +10,11 @@ from sqlalchemy import Date, and_, case, cast, func, or_, select, true
 from app.auth.router import current_user, database
 from app.auth.service import ensure_permission, now
 from app.catalog.models import ProductModel, Warehouse
-from app.inventory.models import InventoryAccount, InventoryDocument, Ledger, Reservation
+from app.inventory.models import InventoryAccount, InventoryDocument, Ledger, Reservation, SupplierEntry
 
+
+from app.operations.models import Operation
+from app.inventory.purchase_export import purchase_workbook
 
 router = APIRouter()
 
@@ -86,9 +89,13 @@ def documents(warehouse_id: UUID | None = None, model_id: UUID | None = None,
 
 @router.get('/statistics')
 def statistics(start: date, end: date, warehouse_id: UUID | None = None, model_id: UUID | None = None,
-               group_by: Literal['date', 'warehouse', 'model'] = 'date',
+               group_by: Literal['date', 'warehouse', 'model', 'supplier'] = 'date',
+               purchases: bool = False, supplier: str = '', excel: bool = False,
                user=Depends(current_user), db=Depends(database, scope='function')):
     ensure_permission(db, user, 'inventory.read')
+    purchases = purchases or excel or bool(supplier) or group_by == 'supplier'
+    if purchases:
+        ensure_permission(db, user, 'inventory.purchase')
     if start > end:
         raise HTTPException(422, 'Start date must not be after end date')
     validate_targets(db, warehouse_id, model_id)
@@ -106,20 +113,57 @@ def statistics(start: date, end: date, warehouse_id: UUID | None = None, model_i
             'status': 'opened' if account else 'uninitialized',
             't0': account.t0.isoformat() if account else None, 'coverage_status': status}
     selected = document_results(rows, ['inbound'])
+    if purchases:
+        # Only confirmed receipts carry costs. Corrections change the effective units on the original document.
+        ids = [doc.operation_id for _, _, _, doc in rows if doc and doc.kind == 'inbound']
+        prices = {}
+        for offset in range(0, len(ids), 5000):
+            prices.update(db.execute(select(Operation.id, Operation.result['purchase'])
+                                     .where(Operation.id.in_(ids[offset:offset + 5000]))).all())
+        by_document = {doc.id: prices.get(doc.operation_id) or {} for _, _, _, doc in rows if doc}
+        document_ids = list(by_document)
+        for offset in range(0, len(document_ids), 5000):
+            revisions = select(SupplierEntry.document_id, SupplierEntry.details['purchase']).where(
+                SupplierEntry.document_id.in_(document_ids[offset:offset + 5000]),
+                SupplierEntry.details['kind'].astext == 'price').order_by(SupplierEntry.sequence)
+            by_document.update(db.execute(revisions).all())
+        for row in selected:
+            purchase = by_document[row['id']]
+            unit = purchase.get('unit_cents')
+            row.update(supplier=purchase.get('supplier', ''), unit_cents=unit,
+                       amount_cents=None if unit is None else unit * row['effective_quantity'])
+        selected = [row for row in selected if supplier.strip().casefold() in row['supplier'].casefold()]
     groups = {}
     for row in selected:
         occurred = row['occurred']
         day = date.fromisoformat(occurred['date']) if occurred['date'] else datetime.fromisoformat(
             occurred['at']).astimezone(ZoneInfo('Asia/Shanghai')).date()
-        key = day.isoformat() if group_by == 'date' else row[group_by]['id']
-        label = key if group_by == 'date' else row[group_by]['name']
+        row['day'] = day.isoformat()
+        if group_by == 'supplier':
+            key = row['supplier']
+            label = key or '未登记供货方'
+        elif group_by == 'date':
+            key = label = row['day']
+        else:
+            key, label = row[group_by]['id'], row[group_by]['name']
         if key not in groups:
             groups[key] = {'key': key, 'label': label, 'quantity': 0}
         groups[key]['quantity'] += row['effective_quantity']
-    return {'start': start.isoformat(), 'end': end.isoformat(), 'group_by': group_by,
+        if purchases:
+            group = groups[key]
+            group['amount_cents'] = group.get('amount_cents', 0) + (row['amount_cents'] or 0)
+            group['unpriced'] = group.get('unpriced', 0) + int(row['amount_cents'] is None)
+    result = {'start': start.isoformat(), 'end': end.isoformat(), 'group_by': group_by,
         'total_quantity': sum(row['effective_quantity'] for row in selected),
         'groups': [groups[key] for key in sorted(groups)], 'documents': selected,
         'coverage': list(coverage.values()), 'queried_at': stamp.isoformat()}
+    if purchases:
+        result.update(total_cents=sum(g['amount_cents'] for g in groups.values()),
+                      unpriced=sum(g['unpriced'] for g in groups.values()))
+        selected.sort(key=lambda row: (row['day'], row['registered_at']), reverse=True)
+        if excel:
+            return purchase_workbook(result)
+    return result
 
 
 @router.get('/reconciliation')

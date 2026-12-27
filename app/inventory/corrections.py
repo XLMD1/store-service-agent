@@ -24,7 +24,12 @@ def correction_preview(db, kind, params, *, locking=False, expected_versions=Non
         if not source or source.kind not in ['inbound', 'outbound', 'pickup']:
             raise HTTPException(422, 'Choose an original inbound, outbound or pickup document')
         from app.operations.models import Operation
-        if db.get(Operation, source.operation_id).result.get('sale_id'):
+        from app.catalog.models import Customer
+        result = db.get(Operation, source.operation_id).result
+        customer = result.get('customer') or (result.get('reservation') or {}).get('customer')
+        if customer and db.get(Customer, customer['id'], with_for_update=locking).archived:
+            raise HTTPException(409, '客户已归档，请先恢复客户。')
+        if result.get('sale_id'):
             raise HTTPException(409, '该单属于多品要货单，不能单独更改出库数量')
         account = db.get(InventoryAccount, source.account_id)
         context = {'warehouse_id': account.warehouse_id, 'model_id': account.model_id, 'quantity': 1,

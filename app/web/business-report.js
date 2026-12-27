@@ -3,6 +3,137 @@
 function stockReportTabs(stock){
   return `<nav class="stock-tabs"><a href="#business-report" ${stock?'':'aria-current="page"'}>经营概览</a><a href="#business-report?view=stock" ${stock?'aria-current="page"':''}>进货分析</a></nav>`;
 }
+
+function reportSpan(p){return p.start===p.end?p.start:p.start+' 至 '+p.end;}
+function reportDialog(){
+  return `<dialog id="br-dialog" aria-labelledby="br-title"><form method="dialog"><h2 id="br-title"></h2><button>关闭</button></form><div id="br-lines"></div></dialog>`;
+}
+function showReportLines(title,lines){
+  const dialog=$('#br-dialog');
+  $('#br-title').textContent=title;
+  $('#br-lines').innerHTML=lines.join('')||'<p>暂无对应记录</p>';
+  dialog.showModal();
+  dialog.scrollTop=0;
+}
+function stockLine(r){
+  const label={inbound:'入库',outbound:'普通出库',pickup:'预留提货'}[r.kind];
+  return `<p>${r.day} · ${esc(r.warehouse)} · ${esc(r.model)}<br>${label} ${r.quantity} 件　<a href="#correction?document=${r.id}">核对原单</a></p>`;
+}
+function stockTrendMarkup(current,empty,home=false){
+  const legend='<div class="br-legend">入库　<span>出库</span> · 件</div>';
+  const types=`<div class="br-types" role="group" aria-label="图表类型">
+    <button type="button" data-chart="bar">${icon('chart')}柱形图</button>
+    <button type="button" data-chart="line"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v18h18M6 15l5-6 4 4 6-8"/></svg>折线图</button></div>`;
+  return `<div class="br-heading">${home?types:'<h2>库存趋势</h2>'}
+    <div class="br-zoom" hidden><button aria-label="缩小" data-zoom="1">−</button><button data-zoom="all">全期</button><button aria-label="放大" data-zoom="-1">＋</button></div></div>
+    <div class="br-heading">${legend}<small id="br-window" aria-live="polite"></small></div>
+    ${current.metrics.inbound==null?`<p>${empty}</p>`:`<div class="br-chart"></div>
+    <div class="br-pan" hidden><button aria-label="前一天">‹</button><input type="range" aria-label="移动库存趋势日期" min="0"><button aria-label="后一天">›</button></div>
+    <small>点击图表查看明细${current.coverage==='partial'?' · 仅显示已覆盖的数据':''}</small>`}`;
+}
+function renderHomeTrend(chart,{current,details}){
+  const noActivity=details.trend.every(r=>r.inbound===0&&r.total_out===0);
+  chart.innerHTML=stockTrendMarkup(current,null,true)+
+    (noActivity?'<small> · 暂无进出库记录</small>':'')+reportDialog();
+  bindStockTrend(chart,current,details);
+}
+function bindStockTrend(panel,current,details){
+  const span=reportSpan;
+  const chart=panel.querySelector('.br-chart');
+  if(!chart)return;
+  const zoom=panel.querySelector('.br-zoom'),pan=panel.querySelector('.br-pan'),slider=pan.querySelector('input');
+  const sizes=[1,3,7,14].filter(n=>n<current.days).concat(current.days);
+  let level=sizes.findIndex(n=>n>=Math.min(current.days,chart.clientWidth<456?3:7));
+  let start=current.days-sizes[level],rows;
+  // Long reports group the overview. Only materialize individual dates in the visible window.
+  const daily=new Map();
+  for(const item of details.stock){
+    const day=daily.get(item.day)||{start:item.day,end:item.day,inbound:0,total_out:0};
+    day[item.kind==='inbound'?'inbound':'total_out']+=item.quantity;
+    daily.set(item.day,day);
+  }
+  const types=panel.querySelectorAll('[data-chart]');
+  for(const button of types){
+    button.onclick=()=>{
+      if(button.getAttribute('aria-pressed')==='true')return;
+      panel.dataset.trendType=button.dataset.chart;
+      draw();
+    };
+    button.onkeydown=e=>{
+      if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
+      e.preventDefault();
+      const target=types[e.key==='ArrowLeft'?0:1];
+      target.focus();
+      target.click();
+    };
+  }
+  let width=chart.clientWidth;
+  function draw(){
+    const size=sizes[level],all=size===current.days;
+    start=Math.max(0,Math.min(start,current.days-size));
+    rows=all?details.trend:Array.from({length:size},(_,i)=>{
+      const date=new Date(Date.parse(current.start)+(start+i)*86400000).toISOString().slice(0,10);
+      return daily.get(date)||{start:date,end:date,inbound:0,total_out:0};
+    });
+    const max=Math.max(1,...rows.flatMap(r=>[r.inbound,r.total_out]));
+    const first=rows[0].start,last=rows[rows.length-1].end;
+    const range=span({start:first,end:last});
+    panel.querySelector('#br-window').textContent=range+(all&&current.days>31?' · 每 '+Math.ceil(current.days/31)+' 天一组':'');
+    zoom.hidden=current.days===1;
+    zoom.firstElementChild.disabled=all;
+    zoom.lastElementChild.disabled=level===0;
+    zoom.querySelector('[data-zoom=all]').setAttribute('aria-pressed',String(all));
+    pan.hidden=all;
+    slider.max=current.days-size;
+    slider.value=start;
+    slider.setAttribute('aria-valuetext',range);
+    pan.firstElementChild.disabled=start===0;
+    pan.lastElementChild.disabled=start===current.days-size;
+    const line=panel.dataset.trendType==='line';
+    types.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.chart===(line?'line':'bar'))));
+    const stride=Math.max(1,Math.ceil(rows.length*60/Math.max(1,width-36)));
+    chart.innerHTML=`<div class="br-axis"><small>${max}</small><small>0</small></div>`+rows.map((r,i)=>{
+      const title=`${span(r)} 入库 ${r.inbound} 出库 ${r.total_out}${current.coverage==='partial'?'（仅已覆盖数据）':''}`;
+      const bar=n=>`<i style="height:${100*n/max}%"></i>`;
+      const segment=key=>{
+        const y=100-100*r[key]/max;
+        const next=rows[i+1];
+        return `<svg class="br-line ${key}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          ${next?`<line x1="50" y1="${y}" x2="150" y2="${100-100*next[key]/max}" vector-effect="non-scaling-stroke"/>`:''}</svg>
+          <span class="br-dot ${key}" style="top:${y}%"></span>`;
+      };
+      return `<button data-day="${i}" aria-label="${title}" title="${title}">
+        ${stride===1?`<span class="br-values">${r.inbound}<em>/</em><b>${r.total_out}</b></span>`:''}
+        <span class="br-bars">${line?segment('inbound')+segment('total_out'):bar(r.inbound)+bar(r.total_out)}</span>
+        <span>${i%stride===Math.floor(stride/2)?r.start.slice(5).replace('-','/') :''}</span></button>`;
+    }).join('');
+  }
+  zoom.onclick=e=>{
+    const step=e.target.dataset.zoom;
+    if(!step)return;
+    const end=start+sizes[level];
+    level=step==='all'?sizes.length-1:level+Number(step);
+    start=end-sizes[level];
+    draw();
+  };
+  slider.oninput=()=>{start=Number(slider.value);draw();};
+  pan.firstElementChild.onclick=()=>{start--;draw();};
+  pan.lastElementChild.onclick=()=>{start++;draw();};
+  draw();
+  new ResizeObserver(()=>{
+    if(chart.clientWidth===width)return;
+    width=chart.clientWidth;
+    draw();
+  }).observe(chart);
+  chart.onclick=event=>{
+    const button=event.target.closest('[data-day]');
+    if(!button)return;
+    const r=rows[button.dataset.day];
+    showReportLines(span(r)+' · 入库 '+r.inbound+' / 出库 '+r.total_out,
+      details.stock.filter(x=>x.day>=r.start&&x.day<=r.end).map(stockLine));
+  };
+}
+
 async function businessReportPage(params){
   if(!state.user.roles?.includes('owner')){
     shell('经营报表','仅老板可查看','<section class="panel">当前账号无权查看经营报表。</section>');
@@ -22,7 +153,7 @@ async function businessReportPage(params){
       <div id="br-dates" role="status">正在读取本地报表…</div>
     </section>
     <div id="br-data"></div>
-    <dialog id="br-dialog" aria-labelledby="br-title"><form method="dialog"><h2 id="br-title"></h2><button>关闭</button></form><div id="br-lines"></div></dialog>
+    ${reportDialog()}
   </div>`,'',true);
   const range=$('#br-range'), dates=$('#br-dates'), panel=$('#br-data');
   const go=query=>{
@@ -54,7 +185,7 @@ async function businessReportPage(params){
   }
   if(!panel.isConnected)return;
   const {current,previous,changes,snapshot,details:d}=data;
-  const span=p=>p.start===p.end?p.start:p.start+' 至 '+p.end;
+  const span=reportSpan;
   const stamp=data.queried_at.slice(0,16).replace('T',' ');
   dates.innerHTML=`<span><b>${span(current)}</b> · 对比 ${span(previous)}</span><span>截至 ${stamp}（北京时间）${current.unfinished?' · 今日尚未结束':''}</span>`;
   const labels={inbound:'入库',total_out:'总出库',outbound:'普通出库',pickup:'预留提货',net:'进出净增',
@@ -74,16 +205,13 @@ async function businessReportPage(params){
     <span>${labels[key]}</span><strong>${fmt(key,current.metrics[key])}</strong>
     <small>上期 ${fmt(key,previous.metrics[key])}</small><small>${change(key)}</small></button>`;
   const group=(title,keys,tip)=>`<section class="panel"><h2>${title}</h2><div class="br-group">${keys.map(metric).join('')}</div><small>${tip}</small></section>`;
-  const coverage={partial:'仅统计已建账的部分时段或库房型号',uninitialized:'尚未建账',before_t0:'早于建账时间'};
+  const coverage={partial:'仅统计已登记库存的部分时段或库房型号',uninitialized:'尚未登记初始库存',before_t0:'早于开始记录时间'};
   const stock=snapshot.inventory;
-  const max=Math.max(1,...d.trend.flatMap(r=>[r.inbound,r.total_out]));
-  const bars=d.trend.map((r,i)=>`<button data-day="${i}" aria-label="${span(r)} 入库 ${r.inbound} 出库 ${r.total_out}" title="${span(r)} 入库 ${r.inbound} 出库 ${r.total_out}">
-    <i style="height:${100*r.inbound/max}%"></i><i style="height:${100*r.total_out/max}%"></i></button>`).join('');
   const ranks=(items,kind)=>items.map((r,i)=>`<button class="br-rank" data-${kind}="${i}">
     <span>${esc(r.name)}</span><b>${kind==='model'?r.quantity+' 件':r.jobs+' 单 · '+money(r.confirmed_cents)}</b>
     <i style="width:${100*(r.quantity||r.jobs)/(items[0].quantity||items[0].jobs)}%"></i></button>`).join('')||'<p>本期暂无记录</p>';
   panel.innerHTML=`
-    <div class="br-now panel"><b>当前库存与待付</b><button data-key="balances" ${stock?'':'disabled'}>${stock?`在库 ${stock.on_hand}　预留 ${stock.reserved}　可售 ${stock.available}`:'库存尚未建账'}</button>
+    <div class="br-now panel"><b>当前库存与待付</b><button data-key="balances" ${stock?'':'disabled'}>${stock?`在库 ${stock.on_hand}　预留 ${stock.reserved}　可售 ${stock.available}`:'尚未登记初始库存'}</button>
     <button data-key="outstanding">全部待付　${money(snapshot.payable_cents)}</button></div>
     <section class="panel br-analysis">
       <div class="br-heading"><h2>经营分析</h2><button type="button" id="br-summary">AI 解读本期</button></div>
@@ -97,38 +225,24 @@ async function businessReportPage(params){
     <div class="br-heading"><h2>本期概览</h2><small>点击指标查看本期明细</small></div>
     ${group('库存 · 件',['inbound','total_out','outbound','pickup','net'],(coverage[current.coverage]||'总出库含预留提货')+'。净增不含盘点调整。')}
     <div class="br-grid">
-      <section class="panel"><h2>库存趋势</h2><div class="br-legend">入库　<span>出库</span> · 件</div>
-        ${current.metrics.inbound==null?`<p>${coverage[current.coverage]}</p>`:`<div class="br-chart"><small>${max}</small>${bars}</div>
-        <div class="br-heading"><small>${current.start}</small><small>${current.end}</small></div>
-        <small>点击柱形查看明细${current.days>31?' · 每 '+Math.ceil(current.days/31)+' 天一组':''}${current.coverage==='partial'?' · 仅显示已覆盖的数据':''}</small>`}
-      </section>
+      <section class="panel br-trend">${stockTrendMarkup(current,coverage[current.coverage])}</section>
       <section class="panel"><h2>型号出库排名</h2>${current.metrics.total_out==null?`<p>${coverage[current.coverage]}</p>`:ranks(d.models,'model')}</section>
     </div>
     ${group('售后与工作量',['archived','serviced','imprecise_dates','installation','repair'],'档案按归档日统计，实际服务按已核实的服务日统计。多人同单只计一次。')}
     ${group('客户账款',['charged_cents','received_cents','refunded_cents','due_cents','advance_cents'],'仅统计已登记账款。新增应收已扣除退货和减免金额，不含历史欠款。收款含师傅代收，退款单列。')}
     ${group('工费与结算',['confirmed_cents','payable_cents','review_count','paid_cents','deducted_cents'],'已确认工费、待付和待核对按工作日统计，已付和已扣按结算日统计。')}
     <section class="panel"><h2>师傅工作量与已确认工费</h2>${ranks(d.workers,'worker')}</section>`;
-  const dialog=$('#br-dialog');
+  bindStockTrend(panel,current,d);
   bindBusinessAnalysis(query,money,coverage);
-  function show(title,lines){
-    $('#br-title').textContent=title;
-    $('#br-lines').innerHTML=lines.join('')||'<p>暂无对应记录</p>';
-    dialog.showModal();
-    dialog.scrollTop=0;
-  }
-  const stockLine=r=>`<p>${r.day} · ${esc(r.warehouse)} · ${esc(r.model)}<br>${labels[r.kind]} ${r.quantity} 件　<a href="#correction?document=${r.id}">核对原单</a></p>`;
+  const show=showReportLines;
   const feeLine=r=>`<p>${esc(r.username)} · ${labels[r.kind]} · 工作日 ${r.worked_on}<br>
     ${feeStatuses[r.state]} ${r.confirmed_cents==null?'':money(r.state==='payable'?r.remaining_cents:r.confirmed_cents)}
     ${r.payments.map(p=>`<br>${p.day} · ${feeStatuses[p.action]} ${money(p.amount)}`).join('')}　<a href="${feeDetailLink(r.id)}">查看工费</a></p>`;
   panel.onclick=event=>{
     const button=event.target.closest('button');
     if(!button)return;
-    const {key,model,worker,day}=button.dataset;
-    if(!key&&model==null&&worker==null&&day==null)return;
-    if(day!=null){
-      const r=d.trend[day];
-      return show(span(r)+' · 入库 '+r.inbound+' / 出库 '+r.total_out,d.stock.filter(x=>x.day>=r.start&&x.day<=r.end).map(stockLine));
-    }
+    const {key,model,worker}=button.dataset;
+    if(!key&&model==null&&worker==null)return;
     if(model!=null){
       const m=d.models[model];
       return show(m.name+' · 出库',d.stock.filter(r=>r.kind!=='inbound'&&r.model_id===m.id).map(stockLine));

@@ -15,10 +15,12 @@ from app.inventory.models import InventoryAccount, InventoryDocument, Ledger, Re
 from app.inventory.service import balance_result, find_account, reservation_result
 from app.operations.models import Operation
 from app.inventory.reports import router as reports_router
+from app.inventory.suppliers import router as supplier_router
 
 
 router = APIRouter(prefix='/api/inventory')
 router.include_router(reports_router)
+router.include_router(supplier_router)
 
 
 @router.get('/overview')

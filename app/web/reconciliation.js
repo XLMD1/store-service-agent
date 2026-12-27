@@ -7,7 +7,7 @@ function correctionParameters(form,kind,selected,originalAt){
   const value=inboundParameters(form,originalAt);
   return {warehouse_id:value.warehouse_id,model_id:value.model_id,on_hand:value.quantity,occurred:value.occurred,basis_note:value.basis_note};
 }
-function correctionReceipt(receipt){return `<div class="state success"><strong>${isMockMode()?'模拟完成：':''}${correctionNames[receipt.kind]}${isMockMode()?'':'已登记'}</strong><p>${isMockMode()?'以下为前端模拟回执，未写入真实台账。':'以下为后端保存的实际回执，数量为提交时状态。'}</p></div><h3>${esc(receipt.balance.warehouse.name)} · ${esc(receipt.balance.model.name)}</h3>${metrics(receipt.balance)}${receipt.reservation?reservationDetails(receipt.reservation):''}<p class="muted">登记：${stamp(receipt.registered_at)}</p><p class="receipt-id">本次单据：${esc(receipt.business_id)}${receipt.original_document_id?'<br>关联原单：'+esc(receipt.original_document_id):''}<br>操作：${esc(receipt.operation_id)}<br>流水：${esc(receipt.ledger_ids.join('、'))}</p><div class="actions"><a class="button primary" href="#reconciliation">核对台账</a><a class="button" href="#inventory">查询库存</a></div>`;}
+function correctionReceipt(receipt){return `<div class="state success"><strong>${isMockMode()?'模拟完成：':''}${correctionNames[receipt.kind]}${isMockMode()?'':'已登记'}</strong><p>${isMockMode()?'以下为前端模拟回执，未写入真实台账。':'以下为后端保存的实际回执，数量为提交时状态。'}</p></div><h3>${esc(receipt.balance.warehouse.name)} · ${esc(receipt.balance.model.name)}</h3>${metrics(receipt.balance)}${receipt.reservation?reservationDetails(receipt.reservation):''}<p class="muted">登记：${stamp(receipt.registered_at)}</p><p class="receipt-id">本次单据：${esc(receipt.business_id)}${receipt.original_document_id?'<br>关联原单：'+esc(receipt.original_document_id):''}<br>操作：${esc(receipt.operation_id)}<br>流水：${esc(receipt.ledger_ids.join('、'))}</p><div class="actions"><a class="button primary" href="#inventory">查看库存总览</a></div>`;}
 async function correctionPage(params=new URLSearchParams()){
   if(!hasPermission('inventory.correct'))throw new Error('只有获授权负责人可办理库存更正。');
   let current=params.get('draft')?await api('/drafts/'+encodeURIComponent(params.get('draft'))):null;
@@ -43,52 +43,105 @@ async function correctionPage(params=new URLSearchParams()){
   form.onsubmit=async event=>{event.preventDefault();try{const body={parameters:correctionParameters(form,kind,selected,originalAt)};const saved=await FormState.freezeWhile(form,()=>current?api('/drafts/'+current.id,'PATCH',{...body,expected_version:current.version}):api('/drafts','POST',{...body,kind}));if(!form.isConnected)return;current=saved;dirty=false;delete form.dataset.edited;history.replaceState(history.state,'','#correction?draft='+current.id);await show();}catch(error){notify(error.message);}};
   await show();
 }
-const coverageNames={covered:'所选日期在建账后，仍仅代表已登记记录',partial:'部分日期早于建账或晚于查询截至时刻，不能视为完整历史',before_t0:'所选日期在建账前，本账期未覆盖',future:'所选日期尚未发生，不能视为零进货',uninitialized:'未建账，登记范围未知'};
+const coverageNames={covered:'所选日期在开始记录后，仍仅代表已登记记录',partial:'部分日期早于开始记录时间或晚于查询截至时刻，不能视为完整历史',before_t0:'所选日期在开始记录前，本账期未覆盖',future:'所选日期尚未发生，不能视为零进货',uninitialized:'未登记初始库存，登记范围未知'};
+function purchaseTotals(result,query){
+  if(result.total_cents==null)return '';
+  const exportQuery=new URLSearchParams(query);
+  exportQuery.set('excel','true');
+  return `<section class="panel">
+    <div class="section-head"><h2>进货货款</h2>
+      <div class="customer-tools"><a class="button" href="#billing?view=suppliers">供货商对账</a>
+      <a class="button primary" download href="/api/inventory/statistics?${esc(exportQuery.toString())}">导出 Excel</a></div>
+    </div>
+    <dl class="metrics">
+      <div><dt>已登记货款</dt><dd>${feeMoney(result.total_cents)}</dd></div>
+      <div><dt>有效入库量</dt><dd>${result.total_quantity}<small>台</small></dd></div>
+      <div><dt>未填单价</dt><dd>${result.unpriced}<small>笔</small></dd></div>
+    </dl>
+    ${result.unpriced?'<p class="state warning">未填单价的入库单只计数量，未计入货款。</p>':''}
+  </section>`;
+}
+
 async function statisticsPage(inReport=false){
-  await loadCatalog();shell(inReport?'经营报表':'进货统计','按北京时间发生日期统计有效入库，不重复累计更正记录',`${inReport?stockReportTabs(true):''}<section class="panel"><h2>选择统计范围</h2><form id="statistics-form" class="fields"><div class="grid two">${field('发生日期起','start','','required','date')}${field('发生日期止','end','','required','date')}</div><div class="grid two">${select('库房（可留空）','warehouse_id',state.warehouses)}${select('型号（可留空）','model_id',state.models)}</div><label class="field"><span>分组方式</span><select name="group_by"><option value="date">按发生日期</option><option value="warehouse">按库房</option><option value="model">按型号</option></select></label><p class="muted">包含起止日期。期初、盘点、出库和提货不计进货；数量更正反映在原入库单有效量。</p><button class="primary">查询进货</button></form></section><div id="statistics-results" class="grid"><section class="panel state">选择日期后查询已登记的有效进货。</section></div>`,'',true);
+  const costs=!isMockMode()&&hasPermission('inventory.purchase');
+  await loadCatalog();shell(inReport?'经营报表':'进货统计','按北京时间发生日期统计有效入库，不重复累计更正记录',`${inReport?stockReportTabs(true):''}<section class="panel"><h2>选择统计范围</h2><form id="statistics-form" class="fields"><div class="grid two">${field('发生日期起','start','','required','date')}${field('发生日期止','end','','required','date')}</div><div class="grid two">${select('库房（可留空）','warehouse_id',state.warehouses)}${select('型号（可留空）','model_id',state.models)}</div><div class="grid two">${costs?field('供货方（选填）','supplier','','maxlength="100" placeholder="输入名称或关键词"'):''}<label class="field"><span>分组方式</span><select name="group_by"><option value="date">按发生日期</option><option value="warehouse">按库房</option><option value="model">按型号</option>${costs?'<option value="supplier">按供货方</option>':''}</select></label></div><p class="muted">包含起止日期。原有库存、盘点、出库和提货不计进货；数量更正反映在原入库单有效量。</p><button class="primary">查询进货</button></form></section><div id="statistics-results" class="grid"><section class="panel state">选择日期后查询已登记的有效进货。</section></div>`,'',true);
   const form=$('#statistics-form'),panel=$('#statistics-results');
   if(inReport){
     const today=new Date(Date.now()+28800000).toISOString().slice(0,10);
     const saved=new URLSearchParams(location.hash.split('?')[1]);
     form.elements.start.value=saved.get('start')||today.slice(0,8)+'01';
     form.elements.end.value=saved.get('end')||today;
-    for(const key of ['warehouse_id','model_id','group_by'])if(saved.has(key))form.elements[key].value=saved.get(key);
+    for(const key of ['warehouse_id','model_id','group_by','supplier'])if(form.elements[key]&&saved.has(key))form.elements[key].value=saved.get(key);
   }
   form.addEventListener('input',()=>{panel.innerHTML='<section class="panel state">条件已修改，请重新查询。</section>';});
   form.onsubmit=async event=>{event.preventDefault();const query=new URLSearchParams();for(const[key,value]of new FormData(form))if(value)query.set(key,value);if(inReport)history.replaceState(history.state,'','#business-report?view=stock&'+query);
-    try{const result=await FormState.freezeWhile(form,()=>api('/inventory/statistics?'+query));if(!form.isConnected)return;panel.innerHTML=`<section class="panel"><h2>已登记有效进货合计</h2><dl class="metrics"><div><dt>有效入库量</dt><dd>${esc(result.total_quantity)}<small>台</small></dd></div></dl><p class="muted">查询截至：${stamp(result.queried_at)} · 北京时间</p><h3>建账与覆盖范围</h3>${result.coverage.map(row=>`<div class="row"><div><strong>${esc(row.warehouse.name)} · ${esc(row.model.name)}</strong><p>建账起点：${stamp(row.t0)}<br>${coverageNames[row.coverage_status]||'覆盖范围待核对'}</p></div></div>`).join('')||'<p class="state warning">尚无匹配库房或型号，无法确认登记覆盖范围。</p>'}</section><section class="panel"><h2>分组明细</h2><table class="impact"><thead><tr><th>分组</th><th>有效进货量</th></tr></thead><tbody>${result.groups.map(row=>`<tr><td>${esc(row.label)}</td><td>${esc(row.quantity)}台</td></tr>`).join('')||'<tr><td colspan="2">本次查询未找到有效入库记录；未覆盖范围不能按零历史理解。</td></tr>'}</tbody></table></section><section class="panel"><details><summary>对应入库原单 · ${result.documents.length}笔</summary>${result.documents.map(row=>`<article class="reservation"><h3>${esc(row.warehouse.name)} · ${esc(row.model.name)}</h3><p>原登记${row.original_quantity}台 · 当前有效${row.effective_quantity}台</p><p class="muted">发生：${occurredText(row.occurred)}</p><p class="receipt-id">原单：${esc(row.id)}</p>${row.corrections.map(change=>`<p class="muted">${stamp(change.registered_at)} · ${change.old_quantity} → ${change.new_quantity}台 · ${esc(change.basis_note)}</p>`).join('')}${hasPermission('inventory.correct')?`<a class="button" href="#correction?document=${row.id}">核实并更正此单</a>`:''}</article>`).join('')}</details></section>`;}catch(error){notify(error.message);}};
+    if(costs)query.set('purchases','true');
+    try{
+      const result=await FormState.freezeWhile(form,()=>api('/inventory/statistics?'+query));
+      if(!form.isConnected)return;
+      panel.innerHTML=`${purchaseTotals(result,query)}
+        <section class="panel">${costs?'':`<h2>已登记有效进货合计</h2><dl class="metrics"><div><dt>有效入库量</dt><dd>${esc(result.total_quantity)}<small>台</small></dd></div></dl>`}<p class="muted">查询截至：${stamp(result.queried_at)} · 北京时间</p><details><summary>库存登记情况与统计范围</summary>${result.coverage.map(row=>`<div class="row"><div><strong>${esc(row.warehouse.name)} · ${esc(row.model.name)}</strong><p>开始记录时间：${stamp(row.t0)}<br>${coverageNames[row.coverage_status]||'覆盖范围待核对'}</p></div></div>`).join('')||'<p class="state warning">尚无匹配库房或型号，无法确认登记覆盖范围。</p>'}</details></section>
+        <section class="panel"><h2>分组明细</h2><table class="impact"><thead><tr><th>分组</th><th>有效进货量</th>${costs?'<th>已登记货款</th>':''}</tr></thead><tbody>${result.groups.map(row=>`<tr><td>${esc(row.label)}</td><td>${esc(row.quantity)}台</td>${costs?`<td>${feeMoney(row.amount_cents)}${row.unpriced?`<br><small>${row.unpriced} 笔未填单价</small>`:''}</td>`:''}</tr>`).join('')||'<tr><td colspan="3">本次查询未找到有效入库记录；未覆盖范围不能按零历史理解。</td></tr>'}</tbody></table></section><section class="panel"><details><summary>对应入库原单 · ${result.documents.length}笔</summary>${result.documents.map(row=>`<article class="reservation"><h3>${esc(row.warehouse.name)} · ${esc(row.model.name)}</h3>${costs?`<p><strong>${esc(row.supplier||'未登记供货方')}</strong> · ${row.unit_cents==null?'单价未登记':`单价 ${feeMoney(row.unit_cents)} · 货款 ${feeMoney(row.amount_cents)}`}</p>`:''}<p>原登记${row.original_quantity}台 · 当前有效${row.effective_quantity}台</p><p class="muted">发生：${occurredText(row.occurred)}</p><p class="receipt-id">原单：${esc(row.id)}</p>${row.corrections.map(change=>`<p class="muted">${stamp(change.registered_at)} · ${change.old_quantity} → ${change.new_quantity}台 · ${esc(change.basis_note)}</p>`).join('')}${hasPermission('inventory.correct')?`<a class="button" href="#correction?document=${row.id}">核实并更正此单</a>`:''}</article>`).join('')}</details></section>`;}catch(error){notify(error.message);}};
   if(inReport)form.requestSubmit();
 }
-async function reconciliationPage(){
-  if(!hasPermission('inventory.correct'))throw new Error('只有获授权负责人可核对库存账。');
-  await loadCatalog();
-  shell(isMockMode()?'库存对账':'账面核对','自动比对余额、流水、原单和客户预留。实物数量请在库存盘点中核实。',`${stockTabs('reconciliation')}
-    <section class="panel"><form id="reconciliation-form" class="stock-range">
-    ${select('库房','warehouse_id',state.warehouses)}${select('型号','model_id',state.models)}
-    <button class="primary">重新核对</button></form></section>
-    <section class="panel" id="reconciliation-results" aria-live="polite"></section>`,'',true);
-  const form=$('#reconciliation-form'),panel=$('#reconciliation-results');
-  form.onsubmit=async event=>{
-    event.preventDefault();
-    const query=new URLSearchParams();
-    for(const [key,value] of new FormData(form))if(value)query.set(key,value);
-    panel.textContent='正在核对…';
+function stockIssue(row){
+  const query=new URLSearchParams({warehouse:row.warehouse.id,model:row.model.id});
+  const stock=[row.on_hand,row.ledger_on_hand,row.documents_on_hand];
+  const held=[row.reserved,row.ledger_reserved,row.documents_reserved,row.reservation_remaining];
+  const compare=(label,values)=>new Set(values).size===1?'':`<p><b>${label}不一致</b>　${values.map((n,i)=>['账面','流水','原单','客户留货剩余'][i]+' '+esc(n)+' 台').join(' · ')}</p>`;
+  return `<article class="stock-check">
+    <strong>${esc(row.warehouse.name)} · ${esc(row.model.name)}</strong>
+    ${compare('在库数量',stock)}${compare('留货数量',held)}
+    <div class="stock-buttons"><a href="#ledger?${query}">查看流水与原单 →</a><a href="#reservations?${query}">查看留货 →</a></div>
+  </article>`;
+}
+
+function bindStockHealth(panel,expand){
+  panel.innerHTML=`<div class="health-head">
+    <div role="status">正在检查库存数据…</div>
+    <div class="health-actions"><button type="button" aria-controls="stock-issues" aria-expanded="false" hidden>查看异常明细</button>
+    <button type="button" data-refresh>重新检查</button></div>
+  </div><div id="stock-issues" hidden></div>`;
+  const status=panel.querySelector('[role=status]'),toggle=panel.querySelector('[aria-controls]');
+  const refresh=panel.querySelector('[data-refresh]'),issues=panel.querySelector('#stock-issues');
+  function show(open){
+    issues.hidden=!open;
+    toggle.setAttribute('aria-expanded',String(open));
+    toggle.textContent=open?'收起明细':'查看异常明细';
+  }
+  toggle.onclick=()=>show(issues.hidden);
+  let timer;
+  async function checkStock(){
+    if(!panel.isConnected||refresh.disabled)return;
+    clearTimeout(timer);
+    refresh.disabled=true;
+    refresh.textContent='检查中…';
     try{
-      const result=await FormState.freezeWhile(form,()=>api('/inventory/reconciliation?'+query));
-      const bad=result.items.filter(x=>x.consistent===false),good=result.items.filter(x=>x.consistent===true),unknown=result.items.filter(x=>x.consistent==null);
-      function show(row){
-        const query=`warehouse=${row.warehouse.id}&model=${row.model.id}`;
-        return `<article class="stock-check"><strong>${esc(row.warehouse.name)} · ${esc(row.model.name)}</strong>
-        ${row.consistent==null?'未建账':`<p>在库　账面 ${row.on_hand} · 流水 ${row.ledger_on_hand} · 原单 ${row.documents_on_hand}</p>
-        <p>预留　账面 ${row.reserved} · 流水 ${row.ledger_reserved} · 原单 ${row.documents_reserved} · 客户剩余 ${row.reservation_remaining}</p>
-        <div class="stock-buttons"><a href="#ledger?${query}">查看流水与原单 →</a><a href="#reservations?${query}">查看预留 →</a></div>`}</article>`;
-      }
-      panel.innerHTML=`<h2 class="${bad.length?'stock-loss':good.length?'stock-gain':''}">${bad.length?'发现 '+bad.length+' 项异常，请先核实':good.length?'已建账库存账面一致':'暂无已建账库存'}</h2>
-      <p class="muted">${stamp(result.queried_at)} · 仅核对，不自动修改库存</p>
-      ${bad.map(show).join('')}${[[good,'核对一致'],[unknown,'未建账，未参与核对']].map(([items,label])=>items.length?`<details><summary>${label} · ${items.length} 项</summary>${items.map(show).join('')}</details>`:'').join('')}`;
-    }catch(error){panel.textContent=error.message;}
-  };
-  form.onchange=()=>form.requestSubmit();
-  form.requestSubmit();
+      const {items,queried_at}=await api('/inventory/reconciliation');
+      if(!panel.isConnected)return;
+      const bad=items.filter(x=>x.consistent===false);
+      const checked=items.filter(x=>x.consistent!=null).length;
+      const title=bad.length?`发现 ${bad.length} 项库存异常`:checked?'库存账面一致':'暂无已登记库存';
+      panel.dataset.state=bad.length?'bad':checked?'ok':'empty';
+      status.innerHTML=`${icon(bad.length?'warning':checked?'check':'box')}<div><strong>${title}</strong>
+        <small>全部库房 · 已检查 ${checked} 项${items.length>checked?' · 未登记 '+(items.length-checked)+' 项未检查':''} · ${stamp(queried_at)}</small></div>`;
+      toggle.hidden=!bad.length;
+      issues.innerHTML=bad.map(stockIssue).join('');
+      show(!!bad.length&&(expand||!issues.hidden));
+      expand=false;
+    }catch{
+      panel.dataset.state='bad';
+      status.innerHTML=`${icon('warning')}<strong>库存检查失败，请重新检查</strong>`;
+      toggle.hidden=true;
+      issues.replaceChildren();
+      show(false);
+    }finally{
+      refresh.disabled=false;
+      refresh.textContent='重新检查';
+      if(panel.isConnected&&!isMockMode())timer=setTimeout(checkStock,300000);
+    }
+  }
+  refresh.onclick=checkStock;
+  return checkStock();
 }
 if(typeof module!=='undefined')module.exports={correctionParameters};

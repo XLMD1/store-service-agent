@@ -21,7 +21,7 @@ def test_catalog_requires_owner_and_preserves_versions(application):
         create_user(client, roles=['technician'])
     with TestClient(application) as worker:
         login(worker, {'username': 'demo-stock', 'password': 'Sample-Stock-Password-123'})
-        assert worker.get('/api/catalog/models').status_code == 200
+        assert worker.get('/api/catalog/models').status_code == 403
         assert worker.post('/api/catalog/models', headers=csrf(worker), json={
             'name': 'unauthorized', 'confirmed': True}).status_code == 403
 

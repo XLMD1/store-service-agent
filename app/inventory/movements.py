@@ -54,13 +54,13 @@ def movement_preview(db, kind, params, *, locking=False, expected_versions=None,
         raise HTTPException(422, 'Quantity exceeds available stock')
     if kind == 'inventory_outbound' and params.get('customer_id'):
         customer = db.get(Customer, params['customer_id'], with_for_update=locking)
-        if not customer:
+        if not customer or customer.archived:
             raise HTTPException(422, '请重新选择要货客户。')
     if kind == 'inventory_outbound':
         after['on_hand'] -= quantity
     elif kind == 'reservation_create':
-        customer = db.get(Customer, params['customer_id'])
-        if not customer:
+        customer = db.get(Customer, params['customer_id'], with_for_update=locking)
+        if not customer or customer.archived:
             raise HTTPException(422, 'Explicitly select an existing customer')
         after['reserved'] += quantity
     else:

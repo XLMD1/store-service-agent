@@ -63,16 +63,18 @@ def write_catalog(db, user, kind, cls, payload, target=None):
 
 @router.get('/warehouses')
 def warehouses(user=Depends(current_user), db=Depends(database, scope='function')):
+    ensure_permission(db, user, 'inventory.read')
     return [serialize(row) for row in db.scalars(select(Warehouse).order_by(Warehouse.code))]
 
 
 @router.get('/models')
 def models(user=Depends(current_user), db=Depends(database, scope='function')):
+    ensure_permission(db, user, 'inventory.read')
     return [serialize(row) for row in db.scalars(select(ProductModel).order_by(ProductModel.name))]
 
 
 @router.get('/customer-directory')
-def customer_directory(user=Depends(current_user), db=Depends(database, scope='function')):
+def customer_directory(archived: bool = False, user=Depends(current_user), db=Depends(database, scope='function')):
     from app.inventory.models import Reservation
     from app.service_records.models import ServiceContact, ServiceCustomerLink, ServiceRecord, Ticket
 
@@ -92,9 +94,10 @@ def customer_directory(user=Depends(current_user), db=Depends(database, scope='f
                 parts.add(cid)
     totals = (select(Reservation.customer_id, func.sum(remaining).label('pending'))
               .group_by(Reservation.customer_id).subquery())
+    work_kind = func.coalesce(Ticket.kind, ServiceRecord.fields['work_kind'].astext)
     history = (select(ServiceRecord.contact_id,
-                      func.array_agg(Ticket.kind.distinct()).filter(
-                          ServiceRecord.voided.is_(False), Ticket.kind.is_not(None)).label('kinds'))
+                      func.array_agg(work_kind.distinct()).filter(
+                          ServiceRecord.voided.is_(False), work_kind.is_not(None)).label('kinds'))
                .outerjoin(Ticket, Ticket.record_id == ServiceRecord.id)
                .group_by(ServiceRecord.contact_id).subquery())
     links, kinds, unlinked = {}, {}, []
@@ -111,18 +114,18 @@ def customer_directory(user=Depends(current_user), db=Depends(database, scope='f
             continue
         kinds.setdefault(cid, set()).update(ticket_kinds or [])
         links.setdefault(cid, []).append({'id': contact.id, 'address': contact.address, 'name': contact.name, 'phone': contact.phone})
-    rows = db.execute(select(Customer, totals.c.pending)
+    rows = db.execute(select(Customer, totals.c.pending).where(Customer.archived.is_(archived))
                       .outerjoin(totals, Customer.id == totals.c.customer_id)
                       .order_by(totals.c.pending.desc().nullslast(), Customer.display_name, Customer.id))
     return [{**serialize(row), 'has_reservations': pending is not None or row.id in held, 'pending_parts':row.id in parts,
              'pending': (0 if pending is None and row.id in outbound else pending), 'contacts': links.get(row.id, []),
-             'ticket_kinds': sorted(kinds.get(row.id, []))} for row, pending in rows] + unlinked
+             'ticket_kinds': sorted(kinds.get(row.id, []))} for row, pending in rows] + ([] if archived else unlinked)
 
 
 @router.get('/customers')
 def customers(user=Depends(current_user), db=Depends(database, scope='function')):
     customer_access(db, user)
-    return [serialize(row) for row in db.scalars(select(Customer).order_by(Customer.display_name, Customer.id))]
+    return [serialize(row) for row in db.scalars(select(Customer).where(Customer.archived.is_(False)).order_by(Customer.display_name, Customer.id))]
 
 
 def customer_revision(customer):
@@ -154,16 +157,75 @@ def customer_blocker(db, cid):
     return None
 
 
-def customer_for_change(db, user, cid, revision):
+def archive_blockers(db, cid):
+    from app.billing import active, balance, entries, outstanding_collection, retained, sources
+    from app.inventory.models import Reservation, SaleOrder
+    from app.service_records.models import ServiceCustomerLink, ServiceRecord, Ticket
+
+    reasons = []
+    if db.scalar(select(Reservation.id).where(Reservation.customer_id == cid,
+            Reservation.registered_quantity > Reservation.picked_quantity + Reservation.cancelled_quantity).limit(1)) or any(
+            line['left'] for lines in db.scalars(select(SaleOrder.lines).where(
+                SaleOrder.customer_id == cid, SaleOrder.mode == 'reserve')) for line in lines):
+        reasons.append('有待提货商品，请先提货或取消留货')
+    if db.scalar(select(Ticket.id).join(ServiceRecord, ServiceRecord.id == Ticket.record_id)
+            .join(ServiceCustomerLink, ServiceCustomerLink.contact_id == ServiceRecord.contact_id)
+            .where(ServiceCustomerLink.customer_id == cid, ServiceRecord.voided.is_(False), Ticket.state != 'done').limit(1)):
+        reasons.append('有未完成的服务工单')
+    rows = entries(db, cid)
+    account = balance(rows)
+    if account['due']:
+        reasons.append('客户还有欠款')
+    if account['advance']:
+        reasons.append('客户还有余额或预付款')
+    valid = active(rows)
+    sold = {r.details['source'] for r in valid if r.kind == 'goods'}
+    if any(s['kind'] == 'goods' and s['id'] not in sold for s in sources(db, cid)):
+        reasons.append('有出库或提货单尚未记货款')
+    collections = [r for r in valid if r.kind == 'collection']
+    if collections:
+        deducted = retained(db)
+        if any(outstanding_collection(r, valid, deducted) for r in collections):
+            reasons.append('师傅还有未上交的代收款')
+    return reasons
+
+
+def customer_for_change(db, user, cid, revision, *, restoring=False):
     lock_accounts(db)
     ensure_permission(db, user, 'catalog.manage')
     ensure_permission(db, user, 'reservation.confirm')
     row = db.scalar(select(Customer).where(Customer.id == str(cid)).with_for_update())
     if not row:
         raise HTTPException(404, 'Customer not found')
+    if row.archived != restoring:
+        raise HTTPException(409, '客户状态已变化，请刷新客户资料。')
     if customer_revision(row) != revision:
         raise HTTPException(409, 'Customer changed')
     return row
+
+
+@router.post('/customers/{customer_id}/archive', dependencies=[Depends(check_write)])
+def archive_customer(customer_id: UUID, payload: CustomerChange, user=Depends(current_user),
+                     db=Depends(database, scope='function')):
+    row = customer_for_change(db, user, customer_id, payload.revision)
+    if reasons := archive_blockers(db, row.id):
+        raise HTTPException(409, '暂不能归档。' + '。'.join(reasons) + '。')
+    return change_archive_status(db, user, row, True)
+
+
+@router.post('/customers/{customer_id}/restore', dependencies=[Depends(check_write)])
+def restore_customer(customer_id: UUID, payload: CustomerChange, user=Depends(current_user),
+                     db=Depends(database, scope='function')):
+    row = customer_for_change(db, user, customer_id, payload.revision, restoring=True)
+    return change_archive_status(db, user, row, False)
+
+
+def change_archive_status(db, user, row, archived):
+    row.archived = archived
+    db.add(CatalogAudit(actor_id=user.id, target_id=row.id,
+                        kind='customer_archive' if archived else 'customer_restore',
+                        changes={'before': not archived, 'after': archived}))
+    return serialize(row)
 
 
 @router.patch('/customers/{customer_id}', dependencies=[Depends(check_write)])

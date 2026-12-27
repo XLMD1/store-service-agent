@@ -12,7 +12,7 @@ from app.service_records.extraction import extract_fields
 from app.service_records.models import ServiceContact, ServiceRecord, ServiceRecordDraft
 from app.service_records.ocr import recognize_photo
 from app.service_records.schemas import CustomerArchiveConfirm, ArchivePreview, DraftCreate, DraftUpdate
-from app.service_records.customers import archive_ownership, assign_archive_customer
+from app.service_records.customers import archive_ownership, assign_archive_customer, exact_customer_ids
 from app.sources.access import active_review_grant
 from app.sources.photos import read_original
 from app.sources.router import visible_source
@@ -160,7 +160,7 @@ def preview_archive(draft_id: UUID, payload: ArchivePreview, source=Depends(arch
     ownership = archive_ownership(db, user, contact)
     previous = draft.archive_preview
     review_grant_id = db.scalar(active_review_grant(source.id, user.id)) if source.actor_id != user.id else None
-    binding = {'version': draft.version, 'actor_id': user.id, 'contact_id': contact_id,
+    binding = {'work_kind': payload.work_kind, 'version': draft.version, 'actor_id': user.id, 'contact_id': contact_id,
                'review_grant_id': review_grant_id, 'ownership': digest(repr(ownership))}
     if previous and all(previous.get(key) == value for key, value in binding.items()):
         operation_id = previous['operation_id']
@@ -168,7 +168,8 @@ def preview_archive(draft_id: UUID, payload: ArchivePreview, source=Depends(arch
         operation_id = new_id()
         draft.archive_preview = {**binding, 'operation_id': operation_id}
     return {'operation_id': operation_id, 'version': draft.version, 'source_id': source.id,
-            'fields': draft.fields, 'contact': contact_summary(contact), 'ownership': ownership}
+            'fields': draft.fields, 'contact': contact_summary(contact), 'ownership': ownership,
+            'work_kind': payload.work_kind, 'exact_ids': exact_customer_ids(contact, ownership)}
 
 
 @router.post('/{draft_id}/archive-confirm', dependencies=[Depends(check_write)])
@@ -197,6 +198,8 @@ def save_archive(draft, payload, source, user, db, ticket_customer=None):
     ownership = archive_ownership(db, user, contact)
     if preview.get('ownership') != digest(repr(ownership)):
         raise HTTPException(409, 'Customer matches changed')
+    if preview.get('work_kind') and payload.create_customer and exact_customer_ids(contact, ownership):
+        raise HTTPException(409, 'Choose the existing customer with identical details')
     if contact.id and not ownership.get('linked') and not (ticket_customer or payload.customer_id or payload.create_customer):
         raise HTTPException(409, 'Confirm the owner of this historical address')
     if not contact.id:
@@ -204,7 +207,8 @@ def save_archive(draft, payload, source, user, db, ticket_customer=None):
         db.flush()
     assign_archive_customer(db, user, contact, ownership, payload, ticket_customer)
     record = ServiceRecord(draft_id=draft.id, contact_id=contact.id, operation_id=operation_id,
-                           archived_by=user.id, fields=draft.fields)
+                           archived_by=user.id, fields=draft.fields | (
+                               {'work_kind': preview['work_kind']} if preview.get('work_kind') else {}))
     db.add(record)
     draft.archive_preview = None
     db.flush()

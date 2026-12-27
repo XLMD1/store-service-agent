@@ -41,12 +41,29 @@
 .customer-head,.customer-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .customer-head{justify-content:space-between;overflow-wrap:anywhere}
 .customer-head :is(h2,h3,.customer-views){margin:0}
-.customer-head:has(.customer-views){margin-bottom:16px}
-.customer-head .customer-views{gap:4px}
 #stock-contacts{margin-top:14px}
-.customer-directory .customer-views{background:var(--wash);border:0;border-radius:10px;padding:4px}
-.customer-directory .customer-views a{border:0;color:var(--muted);border-radius:7px;padding-block:8px}
-.customer-directory .customer-views a:is(:hover,[aria-current]){color:var(--primary);background:white;box-shadow:0 1px 5px #2234511a}
+.customer-directory .customer-views{
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;padding:4px;
+  background:#e4edec;border:0;border-radius:12px
+}
+.customer-directory .customer-views a{
+  display:grid;place-items:center;min-height:42px;padding:0;border:0;border-radius:9px;
+  color:var(--text);font-size:14px;font-weight:600
+}
+.customer-directory .customer-views a:hover{color:var(--primary);background:white}
+.customer-directory .customer-views a[aria-current]{color:white;background:var(--primary);box-shadow:0 3px 8px #007b7026}
+#stock-search>.check{min-height:38px;cursor:pointer}
+#stock-search>.check:has(:checked){color:var(--primary);font-weight:600}
+#customer-count,.customer-locations>h2,.customer-locations+section>h2,#customer-editor-title{
+  display:flex;align-items:center;gap:8px
+}
+#customer-count::before,.customer-locations>h2::before,.customer-locations+section>h2::before,#customer-editor-title::before{
+  content:"";width:4px;height:17px;border-radius:4px;background:var(--primary)
+}
+.profile-person{display:flex;align-items:center;gap:12px;min-width:0}
+.profile-person .directory-avatar{width:48px;height:48px;border-radius:14px}
+.customer-profile .profile-person h2{font-size:21px}
+.customer-editor .customer-tools{border-top:1px solid var(--line);padding-top:16px}
 .directory-search{position:relative;min-width:0}
 .directory-search .icon{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted)}
 #stock-search input[type=search]{padding-left:42px;width:100%}
@@ -54,9 +71,9 @@
 .directory-summary{border-top:1px solid var(--line);margin-top:16px;padding-top:18px}
 #customer-count span{padding:3px 10px;font-size:14px;border-radius:16px;color:var(--primary);background:var(--primary-soft);vertical-align:middle}
 #stock-contacts tbody th{background:transparent}
-#stock-contacts tbody tr:is(:hover,:focus-within){background:#f7faff}
+#stock-contacts tbody tr:is(:hover,:focus-within){background:var(--row-hover)}
 #stock-contacts .directory-person{display:flex;align-items:center;gap:12px;color:var(--text);text-decoration:none}
-.directory-avatar{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;font-size:17px;color:var(--primary);background:var(--primary-soft)}
+.directory-avatar{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;font-size:17px;color:var(--primary);background:var(--primary-soft)}
 .directory-person strong{font-size:16px}
 .directory-person .icon{width:14px;height:14px;color:var(--muted)}
 .customer-duplicate{display:block;color:#914600;font-size:12px;margin-top:4px}
@@ -92,14 +109,27 @@
 }
 @container (max-width:680px){
   #stock-contacts .customer-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));text-align:center;margin-top:6px}
-  #stock-contacts .customer-actions a{padding:10px 2px}
+  #stock-contacts .customer-actions a{display:grid;place-items:center;min-height:44px;padding:8px 2px;white-space:normal}
+  #stock-contacts .customer-actions a:first-child:nth-last-child(odd){grid-column:1/-1}
+  #stock-contacts tbody tr{background:white;box-shadow:0 2px 5px #10393208;border-radius:14px;margin-bottom:14px}
+  #stock-contacts tbody th{border-bottom:1px solid var(--line);padding-bottom:10px}
+  #stock-contacts .directory-person strong{display:flex;align-items:center;gap:4px;font-size:17px}
+  #stock-contacts .directory-person .icon{color:var(--primary);flex:none}
+  #stock-contacts .directory-person>span:last-child{min-width:0}
   #stock-contacts td.archive-wide{display:grid;grid-template-columns:62px minmax(0,1fr);align-items:baseline;gap:6px;font-size:14px}
   #stock-contacts .archive-cell-label{color:var(--muted)}
 }
+@media(max-width:720px){
+  .customer-directory .customer-views{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .customer-directory .customer-views a{min-height:44px;font-size:13px}
+}
 @media(max-width:580px){
-  .customer-head:has(.customer-views){flex-direction:column-reverse;align-items:flex-end}
-  .customer-head .customer-views{width:100%;display:grid;grid-template-columns:repeat(4,1fr);text-align:center}
-  .customer-head .customer-views a{padding-inline:0;font-size:14px}
+  .customer-profile .customer-tools,.customer-editor .customer-tools{width:100%}
+  .customer-profile .customer-tools button,.customer-editor .customer-tools button{flex:auto;padding-inline:6px}
+  .customer-profile .query-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .customer-profile .query-links a{justify-content:center;text-align:center;padding-inline:4px}
+  .customer-profile .query-links a:last-child:nth-child(odd){grid-column:1/-1}
+  dialog.customer-editor{padding:16px}
 }
 .customer-head h3{font-size:16px}
 .customer-profile .directory-note{margin-top:8px}
@@ -145,7 +175,12 @@ button.customer-danger:enabled:hover{background:#a82032;color:white}
 .link-results button{white-space:normal;overflow-wrap:anywhere;text-align:left}
 #customer-shipments{margin-bottom:18px;overflow-wrap:anywhere}
 @media(max-width:480px){
-  .customer-head #create-customer{padding-inline:8px;font-size:14px}
+  #create-customer{padding-inline:8px;font-size:14px}
+  #stock-search{gap:10px}
+  #stock-search input::placeholder{font-size:13px}
+  #stock-search input[type=search]{padding-inline:34px 6px}
+  .directory-search .icon{left:9px}
+  .customer-directory .directory-summary{margin-top:8px;padding-top:12px}
 }
 .customer-actions{justify-content:flex-end;font-size:14px;margin-top:6px}
 .customer-actions a{white-space:nowrap;padding:5px 0}
@@ -218,3 +253,36 @@ button.customer-danger:enabled:hover{background:#a82032;color:white}
 #stock-contacts tr:nth-child(3n+2) .directory-avatar{color:#375f98;background:#eaf2fc}
 #stock-contacts tr:nth-child(3n+3) .directory-avatar{color:#695090;background:#f1eef9}
 .customer-directory .archive-table tbody tr:hover>:is(td,th){background:var(--row-hover)}
+
+.customer-views.import-tabs{gap:4px;margin:0}
+.import-tabs a{padding:10px 8px}
+.import-row .actions{display:flex;flex-wrap:wrap;gap:8px;margin:0}
+.import-row .actions>*{flex:none;white-space:nowrap;width:auto}
+@media(max-width:520px){
+  .customer-views.import-tabs{justify-content:space-between;gap:0}
+  .customer-views.import-tabs a{font-size:14px;padding:12px 3px}
+  .import-row .actions{width:100%}
+  .import-row .actions>*{flex:1}
+}
+.import-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--line);padding:16px 0;overflow-wrap:anywhere}
+.import-row:first-child{border-top:none}
+.import-row h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 5px}
+.import-row small{color:var(--muted)}
+.import-row .import-state{border-radius:6px;padding:3px 8px;font-size:12px;color:#92400e;background:#fff3df}
+.import-row .finished{color:#126555;background:#e4f6f0}
+
+.fee-assigned{flex-wrap:wrap;align-items:center}
+.fee-assigned>div:first-child{flex:1;min-width:0}
+.fee-assigned>button{width:auto;white-space:nowrap}
+.fee-assigned .fee-inline,#fee-new-report{flex:0 0 100%;min-width:0;padding:16px;border-radius:12px;background:var(--wash)}
+#fee-intake summary{color:var(--primary)}
+@media(min-width:900px){
+  .fee-inline.fields:not([hidden]),#fee-new-report.fields{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px}
+  .fee-inline.fields>:nth-child(n+3),.fee-inline.fields>small,#fee-new-report.fields>:nth-child(n+3){grid-column:1/-1}
+  .fee-inline.fields>button,#fee-new-report.fields>button{justify-self:end}
+}
+.fee-inline .fee-additions,#fee-report-edit .fee-additions{margin-top:12px}
+@media(max-width:520px){
+  #fee-fast button{flex:1 0 auto;padding-inline:3px;font-size:14px}
+  #fee-fast{gap:3px}
+}

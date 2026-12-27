@@ -27,6 +27,7 @@ class ProductModel(Base):
 class Customer(Base):
     __tablename__ = 'customers'
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    archived: Mapped[bool] = mapped_column(Boolean, server_default='false')
     display_name: Mapped[str] = mapped_column(String(100))
     phone: Mapped[str | None] = mapped_column(String(64))
     address: Mapped[str | None] = mapped_column(String(500))

@@ -83,14 +83,22 @@ function bindCheckout(form,cid,total,hasGift=false,reserve=false,locked=0){
   };
 }
 
+function saleDeliveryAmount(lines,quantities,pickup){
+  return lines.reduce((sum,l,i)=>{
+    const qty=quantities[i];
+    if(!Number.isSafeInteger(qty)||qty<0||qty>l.left)throw new Error('请核对提货数量。');
+    return sum+saleShare(l.total,l.picked+(pickup?qty:l.left-qty),l.qty)-saleShare(l.total,l.picked,l.qty);
+  },0);
+}
+
 function saleDelivery(order,mode){
-  const pickup=mode==='pickup';
+  if(mode==='pickup')return pickupDialog(order);
   const lines=order.lines;
-  const form=billDialog((pickup?'办理提货':'取消留货')+' · '+order.customer,
-    `<small>默认全部办理，不办理的商品填 0。${pickup?'按本单优惠后的金额计算。':'已交付部分不受影响。'}</small>
+  const form=billDialog('取消留货 · '+order.customer,
+    `<small>默认全部办理，不办理的商品填 0。已交付部分不受影响。</small>
     ${lines.map((l,i)=>l.left?field(l.name+' · 剩余 '+l.left/1000+l.unit,'q'+i,l.left/1000,
       `required min="0" max="${l.left/1000}" step="${l.model_id?1:0.001}"`,'number'):'').join('')}
-    ${pickup?checkoutFields():order.prepaid_left?`<section class="sale-checkout">
+    ${order.prepaid_left?`<section class="sale-checkout">
       <div class="checkout-summary">本单剩余预付款<strong>${feeMoney(order.prepaid_left)}</strong><small data-return></small></div>
       <div data-options>${billSelect('多出的预付款怎么处理','disposition',[['','请选择'],['refund','退还客户'],['balance','转为客户余额']])}</div>
       <div data-refund>${billSelect('实际退款方式','method',[['','请选择'],...Object.entries(billMethods)])}
@@ -98,14 +106,9 @@ function saleDelivery(order,mode){
       <small data-transfer>转入后会先抵扣该客户已有欠款。</small></section>`:'取消后释放对应库存商品的预留。'}`,'/sales/'+order.id,values=>({
       ...payment(),version:order.version,mode,quantities:lines.map((l,i)=>Math.round(Number(values['q'+i]||0)*1000))
     }),()=>render());
-  const amount=()=>lines.reduce((sum,l,i)=>{
-    const qty=Math.round(Number(form.elements['q'+i]?.value||0)*1000);
-    if(!Number.isSafeInteger(qty)||qty<0||qty>l.left)throw new Error('请核对提货数量。');
-    return sum+saleShare(l.total,l.picked+(pickup?qty:l.left-qty),l.qty)-saleShare(l.total,l.picked,l.qty);
-  },0);
-  const payment=pickup?bindCheckout(form,order.customer_id,amount,false,false,order.prepaid_left):
-    order.prepaid_left?bindCancellation(form,order.prepaid_left,amount):()=>({});
-  if(pickup||!order.prepaid_left)form.querySelector('[type=submit]').textContent=pickup?'确认提货并记账':'确认取消所选数量';
+  const amount=()=>saleDeliveryAmount(lines,lines.map((l,i)=>Math.round(Number(form.elements['q'+i]?.value||0)*1000)),false);
+  const payment=order.prepaid_left?bindCancellation(form,order.prepaid_left,amount):()=>({});
+  if(!order.prepaid_left)form.querySelector('[type=submit]').textContent='确认取消所选数量';
 }
 
 function bindCancellation(form,locked,remaining){
@@ -135,20 +138,29 @@ function saleShare(total,qty,base){
   return Number(BigInt(total)*BigInt(qty)/BigInt(base));
 }
 
-function saleCards(panel,orders){
+function saleCards(panel,orders,showLedger=false){
   panel.innerHTML=orders.map((o,i)=>{
     const pending=o.lines.some(l=>l.left);
     const total=o.lines.reduce((sum,l)=>sum+l.total,0);
     const discount=o.lines.reduce((sum,l)=>sum+l.gross-l.total,0);
+    const status=pending?(o.lines.some(l=>l.picked)?'部分已提':'待提货'):o.mode==='direct'?'直接出库':'已结束';
+    const stock=showLedger?o.lines.filter(l=>l.reservation):[];
+    const ledger=stock.map(l=>reservationLedger(l.warehouse_id,l.model_id,l.reservation,
+      stock.length===1?'查看流水':l.name+' · '+l.warehouse+' 流水')).join('');
     return `<article class="sale-card" data-order="${i}">
-      <header><div><strong>${esc(o.customer)}</strong> <span class="badge">${pending?'待提货':o.mode==='direct'?'直接出库':'已结束'}</span>
-      <small>${esc([o.phone,o.address].filter(Boolean).join(' · '))}</small><small>${o.day} · ${o.id.slice(0,8)} · ${o.lines.length} 项商品</small></div>
-      <div>整单报价 <b>${feeMoney(total)}</b>${discount?`<small>已优惠 ${feeMoney(discount)}</small>`:''}</div></header>
-      ${o.lines.map(l=>`<div class="sale-item"><div><b>${esc(l.name)}</b><small>${esc(l.warehouse||'临时配件')} · ${feeMoney(l.price)} × ${l.qty/1000} ${esc(l.unit)}</small></div>
-      <div>${feeMoney(l.total)}<small>已提 ${l.picked/1000} · 剩余 ${l.left/1000} ${esc(l.unit)}${l.qty>l.left+l.picked?' · 已取消 '+(l.qty-l.left-l.picked)/1000:''}</small></div></div>`).join('')}
-      ${o.prepaid?`<div class="sale-prepaid"><span>已预收 ${feeMoney(o.prepaid)}</span><strong>本单可抵 ${feeMoney(o.prepaid_left)}</strong></div>`:''}
-      ${o.note?`<p>${esc(o.note)}</p>`:''}
-      ${pending?'<div class="sale-actions"><button data-action="cancel">取消留货</button><button class="primary" data-action="pickup">办理提货</button></div>':''}
+      ${reservationHeader(o.customer,[o.phone,o.address].filter(Boolean).join(' · '),status,pending,o.day,o.id,o.lines.length)}
+      ${reservationProducts(o.lines,true)}
+      ${o.note?`<p class="sale-note">备注 · ${esc(o.note)}</p>`:''}
+      <div class="sale-bottom">
+        <div class="sale-amounts">
+          ${discount?`<div><small>商品总价</small><b>${feeMoney(total+discount)}</b></div>
+          <div><small>整单优惠</small><b>−${feeMoney(discount)}</b></div>`:''}
+          <div class="sale-quote"><small>${discount?'优惠后总价':'商品总价'}</small><b>${feeMoney(total)}</b></div>
+          ${o.prepaid?`<div><small>已预收</small><b>${feeMoney(o.prepaid)}</b></div>
+          <div class="sale-credit"><small>本单可抵</small><b>${feeMoney(o.prepaid_left)}</b></div>`:''}
+        </div>
+        ${pending||ledger?`<div class="sale-actions">${ledger}${pending?'<button data-action="cancel">取消留货</button><button class="primary" data-action="pickup">办理提货</button>':''}</div>`:''}
+      </div>
       ${o.events.map((e,j)=>`<div class="sale-item"><details><summary>${e.day} · ${e.mode==='cancel'?'取消留货':'交付 '+feeMoney(e.amount)}</summary>${saleEventLines(o,e)}</details>
       ${e.prepaid_used?`<small>预付款抵扣 ${feeMoney(e.prepaid_used)}</small>`:''}
       ${e.returned?`<small>${e.disposition==='refund'?'已退款':'已转余额'} ${feeMoney(e.returned)}</small>`:''}
@@ -208,7 +220,7 @@ async function salesPage(params){
     if(!warehouse||!model)return;
     try{
       const data=await api('/inventory/overview?warehouse_id='+warehouse+'&model_id='+model);
-      if(info.dataset.key===key)info.textContent=data.items[0].available==null?'尚未建账':'当前可售 '+data.items[0].available+' 台';
+      if(info.dataset.key===key)info.textContent=data.items[0].available==null?'尚未登记初始库存':'当前可售 '+data.items[0].available+' 台';
     }catch{if(info.dataset.key===key)info.textContent='可售数量暂不可用';}
   }
   function collect(){

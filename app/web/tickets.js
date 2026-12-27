@@ -1,5 +1,8 @@
 'use strict';
 
+const archiveKinds={installation:'安装',repair:'维修',other:'其他'};
+
+
 const ticketLabels={new:'待安排',scheduled:'待上门',working:'处理中',parts:'待配件',done:'已完成'};
 const ticketAction={scheduled:'安排上门',working:'开始处理',progress:'未完成',parts:'等待配件',result:'回填结果',done:'确认完工',callback:'登记回访',device:'核对设备标识'};
 const ticketLink=id=>'#tickets?id='+encodeURIComponent(id);
@@ -31,6 +34,7 @@ async function ticketIntake(params,items){
   const c=contact?(await api('/service-records/contacts/'+encodeURIComponent(contact))).contact:null;
   const customer=params.get('customer');
   const stock=!contact&&customer?await api('/tickets/customers/'+encodeURIComponent(customer)):null;
+  if(stock?.archived)throw new Error('客户已归档，请先恢复客户。');
   if(route!==location.hash)return;
   shell('新建工单','确认建单后，可在工单详情安排师傅上门。',`<form id="intake">
     <section class="panel ticket-source">
@@ -40,7 +44,7 @@ async function ticketIntake(params,items){
       <button type="button" id="suggest">${icon('tasks')} AI 整理报修</button>
       <details class="ticket-photo"><summary>从单条报修照片识别</summary>
         <label class="field">选择 PNG 或 JPEG<input type="file" id="ticket-file" accept="image/png,image/jpeg"></label>
-        <small>原图保存到售后来源。本机识别后请核对文字，再点上方整理。多条记录请从售后来源分条归档。</small>
+        <small>原图会随工单保留。识别后请核对文字，再点上方整理。多条记录请在工单列表的「更多操作」中导入。</small>
         <button type="button" id="read-ticket-photo">保存照片并识别</button>
         <p role="status" id="photo-status"></p>
       </details>
@@ -59,13 +63,13 @@ async function ticketIntake(params,items){
       <div class="ticket-group">
         <h2 id="job-title"></h2>
         ${field('安装项目（必填）','install_item','','required maxlength="100" placeholder="如 壁挂炉新装、热水器换装"')}
-        ${field('设备型号','model','','maxlength="100" placeholder="请输入完整型号"')}
-        ${field('设备编号或位置','device','','list="devices" maxlength="100" placeholder="如 厨房壁挂炉"')}
+        ${field('设备型号（选填）','model','','maxlength="100" placeholder="请输入完整型号"')}
+        ${field('设备类型（选填）','device','','list="devices" maxlength="100" placeholder="如 壁挂炉、热水器"')}
         ${field('安装位置','install_location','','maxlength="100" placeholder="如 厨房、生活阳台"')}
         <datalist id="devices"></datalist>
-        ${field('故障码','error_code','','maxlength="100" placeholder="如 E3"')}
+        ${field('故障码（选填）','error_code','','maxlength="100" placeholder="如 E3"')}
         ${field('安装数量（台）','install_count','','min="1" step="1" placeholder="未确定可留空"','number')}
-        ${ticketDate('预约上门日（可后定）','due')}
+        ${ticketDate('预约上门日（选填）','due')}
         <label class="field ticket-problem"><span>现场情况与安装要求</span><textarea name="install_notes" rows="3" maxlength="1800" placeholder="如 旧机需要拆走，客户已备好配件，下午方便上门"></textarea></label>
         <label class="field ticket-problem"><span>问题描述（必填）</span><textarea required name="problem" rows="3" maxlength="2000" placeholder="描述故障现象和客户需求"></textarea></label>
       </div>
@@ -105,7 +109,7 @@ async function ticketIntake(params,items){
         if(!photoId){
           const policy=await api('/sources/policy');
           if(!policy.photo_media_types?.includes(image.type)||image.size>policy.photo_max_bytes){
-            status.textContent='请选择符合售后来源大小限制的 PNG 或 JPEG。';return;
+            status.textContent='请选择符合上传大小限制的 PNG 或 JPEG。';return;
           }
           status.textContent='正在保存原图…';
           const saved=await api('/sources/photos','POST',{request_id:uploadKey,source_label:'工单照片',image_base64:await photoBase64(image)});
@@ -249,12 +253,11 @@ async function ticketIntake(params,items){
 
 }
 
-function ticketViews(historyView=false,contact=false){
-  return `<nav class="ticket-views" aria-label="工单视图">
-    ${historyView?'<a href="#tickets">工单列表</a><a href="#tickets?view=calendar">日历视图</a>':
-      '<button id="list-view" type="button" aria-pressed="true">工单列表</button><button id="calendar-view" type="button" aria-pressed="false">日历视图</button>'}
-    ${contact?'':historyView?'<span aria-current="page">历史档案</span>':'<a href="#tickets?view=history">历史档案</a>'}
-  </nav>`;
+function ticketViews(){
+  return `<div class="ticket-toolbar"><nav class="ticket-views" aria-label="工单视图">
+    <button id="list-view" type="button" aria-pressed="true">工单列表</button>
+    <button id="calendar-view" type="button" aria-pressed="false">日历视图</button>
+  </nav><a class="button" href="#sources">导入历史资料</a></div>`;
 }
 
 const visitLabels={...ticketLabels,progress:'未完成',result:'待确认',rescheduled:'已改派',callback:'待回访'};
@@ -266,9 +269,9 @@ function calendarRows(t){
 }
 
 async function ticketsPage(params){
-  if(params.get('view')==='history')return archiveSearchPage();
   const route=location.hash,owner=hasPermission('work_fee.manage');
-  const {items,today}=await api('/tickets');
+  const unified=owner&&!params.has('new')&&!params.has('id');
+  const {items,today,history:archives=[]}=await api(unified?'/tickets?include_history=true':'/tickets');
   if(route!==location.hash)return;
   if(owner&&params.has('new'))return ticketIntake(params,items);
   const selected=params.get('id');
@@ -278,30 +281,48 @@ async function ticketsPage(params){
     return ticketDetail(t,items,today,owner);
   }
   const contact=params.get('contact'),rows=items.filter(t=>!t.voided&&(!contact||t.contact_id===contact));
+  for(const a of archives){
+    if(!contact||a.contact_id===contact)rows.push({...a,state:'archive',workers:[],calendar_visits:[]});
+  }
+  if(archives.length)rows.sort((a,b)=>b.created.localeCompare(a.created));
   const labels={all:'全部',new:'待安排',scheduled:'待上门',progress:'未完成',done:'已完成'};
-  const moreLabels={parts:'等待配件',overdue:'上门超期',...(owner?{calls:'待回访'}:{})};
+  const moreLabels={parts:'等待配件',overdue:'上门超期',...(owner?{calls:'待回访',archive:'历史记录'}:{})};
   const group=s=>['new','scheduled'].includes(s)?'scheduled':['done','callback'].includes(s)?s:'progress';
   const matches=(t,k)=>k==='all'||t.state===k||(k==='progress'&&['working','parts'].includes(t.state))||
     (k==='overdue'&&['scheduled','new'].includes(t.state)&&t.due&&t.due<today)||(k==='calls'&&t.callback&&t.callback<=today);
   const devices=[...new Set(rows.map(ticketDevice))];
-  shell(contact?'设备与工单时间轴':owner?'售后工单':'我的工单',owner?'按预约日期跟进上门与回访':'仅显示当前分配给我的工单',`
+  shell(contact?'设备与工单时间轴':owner?'服务工单':'我的工单',owner?'按预约日期跟进上门与回访':'仅显示当前分配给我的工单',`
     <section class="panel tickets">
-    ${ticketViews(false,!!contact)}
+    ${ticketViews()}
     ${contact?`<div class="actions"><a href="#tickets">全部工单</a><a href="${serviceHistoryLink(contact)}">查看原档案与早期记录</a></div>
     <label class="field">设备<select id="device-filter" data-native-select><option value="">该地址全部设备</option>${devices.map(d=>`<option>${esc(d)}</option>`).join('')}</select></label>`:''}
     <div class="ticket-counts">${Object.entries(labels).map(([k,v])=>`<button data-status="${k}">${v}<strong>${rows.filter(t=>matches(t,k)).length}</strong></button>`).join('')}
       <select id="ticket-more" data-native-select aria-label="更多筛选"><option value="">更多筛选</option>
-      ${Object.entries(moreLabels).map(([k,v])=>`<option value="${k}">${v} ${rows.filter(t=>matches(t,k)).length}</option>`).join('')}</select></div>
-    <div class="ticket-tools">${field('查找工单','ticket_q','','placeholder="姓名、电话、地址、型号、故障码或师傅"')}${ticketDate('预约或回访日','ticket_day')}
+      ${Object.entries(moreLabels).map(([k,v])=>`<option value="${k}">${v} ${rows.filter(t=>matches(t,k)).length}</option>`).join('')}
+      ${contact?'':'<option value="addresses">按地址汇总</option><option value="voided">已作废</option>'}</select></div>
+    <div id="ticket-addresses" hidden></div>
+    <div class="ticket-tools">${field('查找工单','ticket_q','','placeholder="姓名、电话或后四位、地址、型号、故障码或师傅"')}<label class="field"><span>工作类型</span><select id="ticket-kind" data-native-select>
+        <option value="">全部类型</option><option value="installation">安装</option><option value="repair">维修</option>${owner?'<option value="other">其他</option>':''}</select></label>
+      <div class="ticket-range"><label class="field"><span>日期类型</span><select id="ticket-basis" aria-label="日期类型" data-native-select>
+        <option value="created">${owner?'建单 / 归档':'建单日期'}</option><option value="visit">预约 / 回访</option></select></label>${ticketDate('开始日期','ticket_start')}${ticketDate('结束日期','ticket_end')}</div>
+      <div class="ticket-day">${ticketDate('预约或回访日','ticket_day')}</div>
       <button id="reset-ticket">重置</button></div>
     <div id="ticket-calendar" hidden></div><div id="ticket-rows"></div></section>`,
     owner?`<a class="button primary ticket-new" href="#tickets?new=1${contact?'&contact='+encodeURIComponent(contact):''}">＋ 新建工单</a>`:'',true);
   const q=$('[name=ticket_q]'),day=$('[name=ticket_day]'),calendar=$('#ticket-calendar'),device=$('#device-filter');
   const view=document.querySelector('#main')?.viewState;
+  const start=$('[name=ticket_start]'),end=$('[name=ticket_end]'),kind=$('#ticket-kind'),basis=$('#ticket-basis');
   const saved=view?.ticketFilters;
-  const requested=params.get('status');
-  let status=saved?.status||(Object.hasOwn(labels,requested)?requested:'all'),month=saved?.month||today.slice(0,7);
+  const addressPanel=$('#ticket-addresses');
+  const byAddress=()=>!contact&&['addresses','voided'].includes(status);
+  const requested=owner&&params.get('view')==='history'?'archive':params.get('status');
+  let status=saved?.status||(Object.hasOwn({...labels,...moreLabels},requested)?requested:'all'),month=saved?.month||today.slice(0,7);
+  if(!saved&&params.get('view')==='addresses')status='addresses';
   if(saved){
+    basis.value=saved.basis||'created';
+    start.value=saved.start||'';
+    end.value=saved.end||'';
+    kind.value=saved.kind||'';
     q.value=saved.q;
     day.value=saved.day;
     if(device)device.value=devices.includes(saved.device)?saved.device:'';
@@ -309,18 +330,46 @@ async function ticketsPage(params){
   }else if(params.get('view')==='calendar'){
     calendar.hidden=false;
   }
+  let addressFilters=saved?.addressFilters||{},addressOffset=saved?.addressOffset||0;
   function draw(){
+    const grouped=calendar.hidden&&byAddress();
+    $('.ticket-tools').hidden=grouped;
+    $('#ticket-rows').hidden=grouped;
+    addressPanel.hidden=!grouped;
+    addressPanel.replaceChildren();
     $('#list-view').setAttribute('aria-pressed',String(calendar.hidden));
     $('#calendar-view').setAttribute('aria-pressed',String(!calendar.hidden));
-    if(view)view.ticketFilters={status,month,q:q.value,day:day.value,device:device?.value,calendar:!calendar.hidden};
+    if(view)view.ticketFilters={status,month,addressFilters,addressOffset,basis:basis.value,start:start.value,end:end.value,kind:kind.value,q:q.value,day:day.value,device:device?.value,calendar:!calendar.hidden};
 
     $('.ticket-counts').hidden=!calendar.hidden;
-    $('#ticket-more').value=status in moreLabels?status:'';
+    $('.ticket-range').hidden=!calendar.hidden;
+    $('.ticket-day').hidden=calendar.hidden;
+    $('#ticket-more').value=status in moreLabels||grouped?status:'';
     document.querySelectorAll('[data-status]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.status===status)));
-    const scope=calendar.hidden?rows.filter(t=>matches(t,status)):
+    if(grouped){
+      const filters={...addressFilters};
+      if(q.value.trim())filters.q=q.value.trim();else delete filters.q;
+      if(kind.value)filters.kind=kind.value;else delete filters.kind;
+      return ticketAddressResults(addressPanel,filters,addressOffset,status==='voided',(query,offset)=>{
+        addressFilters=query;
+        addressOffset=offset;
+        q.value=query.q||'';
+        kind.value=query.kind||'';
+        if(view)Object.assign(view.ticketFilters,{addressFilters,addressOffset,q:q.value,kind:kind.value});
+      });
+    }
+    const invalid=calendar.hidden&&start.value&&end.value&&start.value>end.value;
+    const within=d=>(!start.value||d>=start.value)&&(!end.value||d<=end.value);
+    const scope=calendar.hidden?rows.filter(t=>matches(t,status)&&(basis.value==='visit'?
+      calendarRows(t).some(r=>within(r.visit.day)):within(t.created))):
       rows.flatMap(calendarRows).filter(t=>t.visit.day.startsWith(month)&&(status==='all'||group(t.visit.state)===status));
-    const filtered=scope.filter(t=>(!device?.value||ticketDevice(t)===device.value)&&
-      [...Object.values(t.fields),t.kind==='installation'?'安装':'维修',t.device,...t.workers].join(' ').toLowerCase().includes(q.value.trim().toLowerCase()));
+    const term=q.value.normalize('NFKC').trim().toLowerCase();
+    const compact=term.replace(/\s/g,'');
+    const digits=term.replace(/[\s()+-]/g,'');
+    const filtered=scope.filter(t=>(!kind.value||t.kind===kind.value)&&(!device?.value||ticketDevice(t)===device.value)&&
+      ((t.fields.address||'').normalize('NFKC').toLowerCase().replace(/\s/g,'').includes(compact)||
+      (/^\d{4}$/.test(digits)&&(t.fields.phone||'').normalize('NFKC').replace(/\D/g,'').endsWith(digits))||
+      [...Object.values(t.fields),t.state==='archive'?'历史记录':'',archiveKinds[t.kind],t.device,...t.workers].join(' ').normalize('NFKC').toLowerCase().includes(term)));
     const date=t=>t.visit?.day||(t.state==='done'?t.callback:t.due);
     if(!calendar.hidden){
       const [year,m]=month.split('-').map(Number),n=new Date(year,m,0).getDate();
@@ -350,31 +399,40 @@ async function ticketsPage(params){
     const list=filtered.filter(t=>!day.value||(calendar.hidden?calendarRows(t).some(r=>date(r)===day.value):date(t)===day.value));
 
     if(!calendar.hidden)list.sort((a,b)=>date(a).localeCompare(date(b)));
-    $('#ticket-rows').innerHTML=`<div class="ticket-summary"><b>${calendar.hidden?`共 ${list.length} 单`:`${day.value||month} · ${list.length} 条安排`}</b><small>${calendar.hidden?'按建单时间倒序':'按预约日保留每次派工，回访单独显示'}</small></div>
-      ${list.length?`<div class="ticket-columns" aria-hidden="true"><span>客户与地址</span><span>工作内容与设备</span><span>师傅</span><span>预约 / 回访</span><span>状态</span><span>建单日期</span></div>`:
+    if(invalid){
+      $('#ticket-rows').innerHTML='<p class="state warning">开始日期不能晚于结束日期。</p>';
+      return;
+    }
+    $('#ticket-rows').innerHTML=`<div class="ticket-summary"><b>${calendar.hidden?`共 ${list.length} 条`:`${day.value||month} · ${list.length} 条安排`}</b><small>${calendar.hidden?owner?'按建单日或归档日倒序':'按建单日倒序':'按预约日保留每次派工，回访单独显示'}</small></div>
+      ${list.length?`<div class="ticket-columns" aria-hidden="true"><span>客户与地址</span><span>工作内容与设备</span><span>师傅</span><span>预约 / 回访</span><span>状态</span><span>${owner?'建单 / 归档':'建单日期'}</span></div>`:
         `<p class="ticket-empty">${!rows.length?(owner?'暂无工单，可从「新建工单」开始接单。':'暂无分配给你的工单。'):'没有匹配的工单，请调整筛选条件。'}</p>`}`+
-      list.map(t=>`<a class="ticket-line ticket-columns" href="${ticketLink(t.id)}">
+      list.map(t=>`<a class="ticket-line ticket-columns" href="${t.state==='archive'?serviceHistoryLink(t.contact_id)+'&amp;record='+encodeURIComponent(t.record_id):ticketLink(t.id)}">
         <div><b>${esc(t.fields.customer_name||'称呼未知')}</b><small>${esc(t.fields.address||t.fields.phone)}</small></div>
-        <div><b>${t.kind==='installation'?'安装':'维修'} · ${esc((t.fields.problem||'问题待补').slice(0,100))}</b><small>${esc([ticketDevice(t),t.fields.error_code].filter(Boolean).join(' · '))}</small>${t.visit?.note?`<small>处理记录 · ${esc(t.visit.note.slice(0,100))}</small>`:''}</div>
-        <span class="ticket-worker">${esc(t.workers.join('、')||(t.visit?.state==='callback'?'—':owner?'未安排':'本人'))}</span>
+        <div><b>${archiveKinds[t.kind]?archiveKinds[t.kind]+' · ':''}${esc((t.fields.problem||'问题待补').slice(0,100))}</b><small>${esc([ticketDevice(t),t.fields.error_code].filter(Boolean).join(' · '))}</small>${t.visit?.note?`<small>处理记录 · ${esc(t.visit.note.slice(0,100))}</small>`:''}</div>
+        <span class="ticket-worker">${esc(t.workers.join('、')||(t.state==='archive'||t.visit?.state==='callback'?'—':owner?'未安排':'本人'))}</span>
         <span class="ticket-appointment">${date(t)?((t.visit?t.visit.state==='callback':t.state==='done')?'回访 ':'')+date(t):'—'}
           ${(!t.visit||['scheduled','new'].includes(t.visit.state))&&matches(t,'overdue')?'<em>上门超期</em>':''}${!t.visit&&matches(t,'calls')?'<em>待回访</em>':''}</span>
-        <span class="ticket-state" data-phase="${t.visit?.state||t.state}">${visitLabels[t.visit?.state||t.state]}</span><time>${t.created}</time></a>`).join('');
+        <span class="ticket-state" data-phase="${t.visit?.state||t.state}">${t.state==='archive'?'历史记录':visitLabels[t.visit?.state||t.state]}</span><time>${t.created}</time></a>`).join('');
   }
   document.querySelectorAll('[data-status]').forEach(b=>b.onclick=()=>{status=b.dataset.status;day.value='';draw();});
+  basis.onchange=start.onchange=end.onchange=kind.onchange=()=>{
+    if(status==='archive'&&(kind.value||basis.value==='visit'))status='all';
+    draw();
+  };
   q.oninput=draw;day.onchange=()=>{if(day.value)month=day.value.slice(0,7);draw();};
   if(device)device.onchange=draw;
-  $('#ticket-more').onchange=e=>{status=e.target.value||'all';day.value='';draw();};
+  $('#ticket-more').onchange=e=>{addressFilters={};addressOffset=0;status=e.target.value||'all';if(status==='archive'){kind.value='';basis.value='created';}day.value='';draw();};
   function switchView(showCalendar){
     if(calendar.hidden===showCalendar)status='all';
     calendar.hidden=!showCalendar;
+    day.value='';
     if(!contact)history.replaceState(history.state,'',showCalendar?'#tickets?view=calendar':'#tickets');
     draw();
   }
   $('#list-view').onclick=()=>switchView(false);
   $('#calendar-view').onclick=()=>switchView(true);
-  $('#reset-ticket').onclick=()=>{q.value='';if(device)device.value='';month=today.slice(0,7);$('[data-status=all]').click();};
-  draw();
+  $('#reset-ticket').onclick=()=>{basis.value='created';q.value=start.value=end.value=kind.value='';if(device)device.value='';month=today.slice(0,7);$('[data-status=all]').click();};
+  await draw();
 }
 
 async function ticketDetail(t,items,today,owner){
@@ -424,9 +482,11 @@ async function ticketDetail(t,items,today,owner){
         ${!t.voided&&!installation&&hasPermission('repair.answer')?`<a class="button" href="#repair-assistant?ticket=${t.id}">带入维修辅助</a>`:''}
       </div>
       ${editable?`<form id="ticket-device-form" class="fields" hidden>
-        ${field('设备编号或位置（仅更新本单）','note',t.device||'','required maxlength="100"')}
+        ${field(installation?'安装位置（仅更新本单）':'设备类型（仅更新本单）','note',t.device||'','required maxlength="100"')}
         ${ticketCheck}<button>保存设备标识</button></form>`:''}
       <p class="ticket-description"><span>${installation?'安装需求':'问题描述'}</span>${esc(f.problem||'未填写')}</p>
+      ${detail.source_id?`<details id="ticket-original" class="ticket-related"><summary>原始资料</summary>
+        <section aria-live="polite"></section></details>`:''}
       ${history.length?`<details class="ticket-related"><summary>历史服务记录 · 同地址 ${history.length} 单</summary>
         <div>${history.map(x=>`<a href="${ticketLink(x.id)}">
           <small>${x.created} · ${x.kind==='installation'?'安装':'维修'} · ${ticketLabels[x.state]}</small>
@@ -456,6 +516,21 @@ async function ticketDetail(t,items,today,owner){
       }).join('')}
       ${detail.fees.length?`<details><summary>查看上门安排</summary>${detail.fees.map(row=>`<p>${esc(row.worker)} · ${row.day||'日期待定'} · ${esc(row.location)}</p>`).join('')}</details>`:''}</section>
     </div></div>`,'',true);
+  const original=$('#ticket-original');
+  if(original)original.ontoggle=async()=>{
+    const panel=original.querySelector('section');
+    if(!original.open||panel.childElementCount)return;
+    panel.innerHTML='<p class="muted">正在读取原件…</p>';
+    try{
+      const row=await api('/sources/'+encodeURIComponent(detail.source_id));
+      if(!panel.isConnected||route!==location.hash)return;
+      panel.innerHTML=sourceMaterial(row);
+      bindSourcePhoto(row);
+    }catch{
+      panel.innerHTML='<p class="muted">暂时无法读取原件，请核对权限或连接。</p><button type="button">重试</button>';
+      panel.querySelector('button').onclick=()=>{panel.replaceChildren();original.ontoggle();};
+    }
+  };
   if(!t.voided)ticketBilling($('#ticket-billing'),t,owner);
   const device=$('#ticket-device-form');
   if(device)$('#edit-device').onclick=()=>{

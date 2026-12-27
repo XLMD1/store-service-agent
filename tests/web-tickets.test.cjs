@@ -24,6 +24,7 @@ test('工单看板按北京时间筛选上门结果及回访，日历图例可�
     const shell=(title,subtitle,body)=>$('main').innerHTML=body;
     const field=(_,name)=>'<input name="'+name+'">';
     const api=()=>window.data;
+    const serviceHistoryLink=id=>'#service-detail?contact='+id;
   `+fs.readFileSync(require.resolve('../app/web/tickets.js'),'utf8'),dom.getInternalVMContext());
   try{
     await w.ticketsPage(new URLSearchParams());
@@ -41,7 +42,18 @@ test('工单看板按北京时间筛选上门结果及回访，日历图例可�
       assert.deepEqual([...doc.querySelectorAll('.ticket-line')].map(a=>a.hash),['#tickets?id='+id]);
     }
     doc.querySelector('#reset-ticket').click();
-    assert.equal(doc.querySelector('.ticket-views a').hash,'#tickets?view=history');
+    assert.equal(doc.querySelector('.ticket-views a'),null);
+    assert.ok(doc.querySelector('.ticket-toolbar > a[href="#sources"]'));
+    assert.equal(doc.querySelector('a[href*="view=addresses"]'),null);
+    w.data.items[0].fields={address:'样例 Ａ 区',phone:'138 0000 12-34'};
+    const q=doc.querySelector('[name=ticket_q]');
+    for(const term of ['样例a区','1234']){
+      q.value=term;
+      q.oninput();
+      assert.equal(doc.querySelectorAll('.ticket-line').length,1);
+    }
+    q.value='';
+    q.oninput();
     doc.querySelector('#calendar-view').click();
     assert.equal(doc.querySelector('#calendar-view').getAttribute('aria-pressed'),'true');
     assert.ok(doc.querySelector('.ticket-counts').hidden);
@@ -57,5 +69,23 @@ test('工单看板按北京时间筛选上门结果及回访，日历图例可�
     assert.match(doc.querySelector('.ticket-line').textContent,/安装完成/);
     doc.querySelector('[data-date="2026-12-12"]').click();
     assert.equal(doc.querySelectorAll('.ticket-line').length,2);
+    w.data.history=[{record_id:'old',contact_id:'one',created:'2025-01-01',fields:{problem:'历史样例'}}];
+    await w.ticketsPage(new URLSearchParams('view=history'));
+    assert.equal(doc.querySelectorAll('.ticket-line').length,1);
+    assert.equal(doc.querySelector('.ticket-line').hash,'#service-detail?contact=one&record=old');
+    doc.querySelector('#reset-ticket').click();
+    const end=doc.querySelector('[name=ticket_end]');
+    end.value='2025-01-01';
+    end.onchange();
+    assert.equal(doc.querySelectorAll('.ticket-line').length,1);
+    const start=doc.querySelector('[name=ticket_start]');
+    start.value='2026-12-09';
+    start.onchange();
+    assert.match(doc.querySelector('#ticket-rows').textContent,/不能晚于/);
+    end.value=start.value;
+    const basis=doc.querySelector('#ticket-basis');
+    basis.value='visit';
+    basis.onchange();
+    assert.equal(doc.querySelector('.ticket-line').hash,'#tickets?id=d');
   }finally{w.close();}
 });

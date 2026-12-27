@@ -14,7 +14,7 @@ from app.inventory.service import balance_result, find_account, stock_event_cont
 from app.inventory.movements import MOVEMENT_KINDS, apply_movement, movement_preview
 from app.inventory.corrections import CORRECTION_KINDS, apply_correction, correction_preview
 from app.operations.models import Draft, Operation
-from app.operations.schemas import InboundParameters, OutboundParameters, OpeningParameters, ReserveParameters, ReservationActionParameters, AdjustmentParameters, CorrectionParameters
+from app.operations.schemas import ArrivalParameters, OutboundParameters, OpeningParameters, ReserveParameters, ReservationActionParameters, AdjustmentParameters, CorrectionParameters
 
 
 PERMISSIONS = {'inventory_opening': 'inventory.opening', 'inventory_inbound': 'inventory.inbound',
@@ -23,12 +23,14 @@ PERMISSIONS = {'inventory_opening': 'inventory.opening', 'inventory_inbound': 'i
 
 
 def normalize_parameters(kind, parameters):
-    schema = {'inventory_opening': OpeningParameters, 'inventory_inbound': InboundParameters,
+    schema = {'inventory_opening': OpeningParameters, 'inventory_inbound': ArrivalParameters,
         'inventory_outbound': OutboundParameters, 'reservation_create': ReserveParameters,
         'reservation_cancel': ReservationActionParameters, 'reservation_pickup': ReservationActionParameters,
         'inventory_adjustment': AdjustmentParameters, 'inventory_correction': CorrectionParameters}[kind]
     try:
         normalized = schema.model_validate(parameters).model_dump(mode='json')
+        if kind == 'inventory_inbound' and normalized['purchase'] is None:
+            normalized.pop('purchase')
         # Keep confirmation digests compatible with older drafts without a customer.
         if kind == 'inventory_outbound' and normalized['customer_id'] is None:
             normalized.pop('customer_id')
@@ -50,8 +52,6 @@ def check_actor(db, user, actor_id, kind='inventory_opening'):
 
 def opening_preview(db, params, *, locking=False):
     missing = [key for key in ['warehouse_id', 'model_id', 't0', 'on_hand'] if params[key] is None]
-    if not params['basis_note'].strip():
-        missing.append('basis_note')
     if missing:
         return missing, None, {}
     warehouse_query = select(Warehouse).where(Warehouse.id == params['warehouse_id'])
@@ -63,7 +63,8 @@ def opening_preview(db, params, *, locking=False):
     if find_account(db, warehouse.id, model.id):
         raise HTTPException(409, 'This warehouse/model is already opened')
     for row in params['opening_reservations']:
-        if not row['basis_note'].strip() or not db.get(Customer, row['customer_id']):
+        customer = db.get(Customer, row['customer_id'], with_for_update=locking)
+        if not row['basis_note'].strip() or not customer or customer.archived:
             raise HTTPException(422, 'Select a known customer and reservation basis')
     reserved = sum(row['remaining_quantity'] for row in params['opening_reservations'])
     if reserved > params['on_hand']:
@@ -84,6 +85,8 @@ def prepare_draft(db, user, parameters, row=None, *, kind='inventory_opening', o
     kind = row.kind if row else kind
     ensure_permission(db, user, PERMISSIONS[kind])
     params = normalize_parameters(kind, parameters)
+    if params.get('purchase'):
+        ensure_permission(db, user, 'inventory.purchase')
     if kind in CORRECTION_KINDS:
         missing, preview, versions = correction_preview(db, kind, params)
     elif kind in MOVEMENT_KINDS:
@@ -116,6 +119,8 @@ def confirm_operation(db, user, operation_id, payload, *, order_id=None):
     lock_accounts(db)
     check_actor(db, user, op.actor_id, draft.kind)
     params = normalize_parameters(draft.kind, payload.parameters)
+    if params.get('purchase'):
+        ensure_permission(db, user, 'inventory.purchase')
     if str(payload.draft_id) != op.draft_id or payload.draft_version != op.draft_version or (
             bound_digest(draft.kind, params, op.target_versions) != op.parameters_digest):
         raise HTTPException(409, 'Confirmation does not match the bound operation')
@@ -197,6 +202,7 @@ def apply_inbound(db, user, op, draft, params):
     receipt = {'operation_id': op.id, 'draft_id': draft.id, 'draft_version': draft.version,
         'business_id': document.id, 'kind': draft.kind, 'account_id': account.id, 'quantity': params['quantity'],
         'occurred': occurred, 'registered_at': stamp.isoformat(), 'actor_id': user.id,
+        **({'purchase': params['purchase']} if 'purchase' in params else {}),
         'balance': balance_result(db, db.get(Warehouse, account.warehouse_id), db.get(ProductModel, account.model_id), account),
         'ledger_ids': [ledger.id]}
     op.state, op.confirmed_at, op.result, draft.state = 'succeeded', stamp.isoformat(), receipt, 'succeeded'

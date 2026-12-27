@@ -55,5 +55,9 @@ def test_overview_empty_unknown_targets_permissions_and_disabled_history(applica
     with TestClient(application) as worker:
         assert worker.get('/api/inventory/overview',params={'warehouse_id':params['warehouse_id']}).status_code==401
         login(worker,{'username':'demo-stock','password':'Sample-Stock-Password-123'})
-        assert worker.get('/api/inventory/overview',params={'warehouse_id':params['warehouse_id']}).status_code==200
+        assert 'inventory.read' not in worker.get('/api/auth/me').json()['permissions']
+        for route in ('catalog/warehouses', 'catalog/models', 'agent/tasks', 'inventory/reservations'):
+            assert worker.get('/api/'+route).status_code == 403, route
+        assert worker.get('/api/inventory/overview',params={'warehouse_id':params['warehouse_id']}).status_code==403
+        assert worker.get('/api/inventory/ledger',params={k:params[k] for k in ('warehouse_id','model_id')}).status_code==403
         assert worker.post('/api/catalog/warehouses',headers=csrf(worker),json={'name':'不能新建','confirmed':True}).status_code==403

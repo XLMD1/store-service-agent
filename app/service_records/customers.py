@@ -34,7 +34,10 @@ def bind_customer(db, user, contact_id, payload):
     if link and link.customer_id != target:
         raise HTTPException(409, 'Address already linked')
     if not link:
-        if not db.get(Customer, target):
+        customer = db.get(Customer, target, with_for_update=True)
+        if customer and customer.archived:
+            raise HTTPException(409, '客户已归档，请先恢复客户。')
+        if not customer:
             raise HTTPException(404, 'Customer not found')
         db.add(ServiceCustomerLink(contact_id=str(contact_id), customer_id=target, actor_id=user.id))
         db.flush()
@@ -49,7 +52,7 @@ def customer_matches(db, customer_name, phone, address):
         return ((phone and phone_key(p) == phone) or (address and address_key(a) == address)
                 or (name and address_key(n) == name))
 
-    customers = {c.id: c for c in db.scalars(select(Customer))}
+    customers = {c.id: c for c in db.scalars(select(Customer).where(Customer.archived.is_(False)))}
     ids = {c.id for c in customers.values() if matches(c.display_name, c.phone, c.address)}
     contacts = {}
     unlinked = []
@@ -58,6 +61,8 @@ def customer_matches(db, customer_name, phone, address):
             .order_by(ServiceContact.id)):
         hit = matches(contact.name, contact.phone, contact.address)
         if cid:
+            if cid not in customers:
+                continue
             contacts.setdefault(cid, []).append(contact_summary(contact))
             if hit:
                 ids.add(cid)
@@ -78,7 +83,9 @@ def archive_ownership(db, user, contact):
         raise HTTPException(403, 'Owner review required')
     link = db.get(ServiceCustomerLink, contact.id) if contact.id else None
     if link:
-        customer = db.get(Customer, link.customer_id)
+        customer = db.get(Customer, link.customer_id, with_for_update=True)
+        if customer.archived:
+            raise HTTPException(409, '客户已归档，请先恢复客户。')
         return {'linked': {'id': customer.id, 'name': customer.display_name,
                            'phone': customer.phone, 'address': customer.address, 'note': customer.note}}
     matches = customer_matches(db, contact.name, contact.phone, contact.address)
@@ -86,6 +93,16 @@ def archive_ownership(db, user, contact):
         raise HTTPException(403, 'Owner review required')
     return {'customers': matches['customers'], 'unlinked': [
         row for row in matches['unlinked'] if row['id'] != contact.id]}
+
+
+def exact_customer_ids(contact, ownership):
+    name, phone = address_key(contact.name), phone_key(contact.phone)
+    if not name or not phone:
+        return []
+    return [row['id'] for row in ownership.get('customers', [])
+            if any(address_key(item.get('name')) == name and phone_key(item.get('phone')) == phone
+                   and address_key(item.get('address')) == address_key(contact.address)
+                   for item in [row, *row['contacts']])]
 
 
 def assign_archive_customer(db, user, contact, ownership, choice, ticket_customer=None):

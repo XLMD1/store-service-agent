@@ -28,7 +28,7 @@ function movementParameters(form,kind,selected,originalAt,legacyBasis=null){
   return value;
 }
 const basisLabel=value=>({oral:'口头',deposit:'定金',paid:'全款'}[value]||'');
-function reservationDetails(row){return `<h3>${esc(row.customer.display_name)}</h3><p class="muted">${esc(row.customer.phone||'联系方式未知')}${row.customer.address?' · '+esc(row.customer.address):''}<br>登记${row.registered_quantity} · 已提${row.picked_quantity} · 已取消${row.cancelled_quantity} · 剩余${row.remaining_quantity}<br>${[row.is_opening?'期初：登记量为T0剩余量':basisLabel(row.basis_kind),row.status==='active'?'进行中':'已结束'].filter(Boolean).join(' · ')}</p><p class="receipt-id">预留：${esc(row.id)}</p><p class="muted">${esc(row.basis_note)}</p>`;}
+function reservationDetails(row){return `<h3>${esc(row.customer.display_name)}</h3><p class="muted">${esc(row.customer.phone||'联系方式未知')}${row.customer.address?' · '+esc(row.customer.address):''}<br>登记${row.registered_quantity} · 已提${row.picked_quantity} · 已取消${row.cancelled_quantity} · 剩余${row.remaining_quantity}<br>${[row.is_opening?'登记量为开始记录时还没提走的数量':basisLabel(row.basis_kind),row.status==='active'?'进行中':'已结束'].filter(Boolean).join(' · ')}</p><p class="receipt-id">预留：${esc(row.id)}</p><p class="muted">${esc(row.basis_note)}</p>`;}
 function movementReceipt(receipt){const type=movementTypes[receipt.kind];return `<div class="state success"><strong>${isMockMode()?'模拟完成：':''}${type.name}${isMockMode()?'':'已登记'}</strong><p>${isMockMode()?'前端模拟数量':'本次实际'}${receipt.quantity}台；${receipt.checkout?'货款 '+feeMoney(receipt.checkout.amount)+' · 实收 '+feeMoney(receipt.checkout.received)+'。':''}${isMockMode()?'未写入真实台账。':'以下为提交时库存，最新数据请重新查询。'}</p></div><h3>${esc(receipt.balance.warehouse.name)} · ${esc(receipt.balance.model.name)}</h3>${metrics(receipt.balance)}${receipt.customer?`<p>要货客户 · <a href="${customerLink(receipt.customer.id)}">${esc(receipt.customer.display_name)} · 查看客户账单</a></p>`:''}${receipt.reservation?reservationDetails(receipt.reservation):''}<p class="muted">发生：${occurredText(receipt.occurred)}<br>登记：${stamp(receipt.registered_at)}</p><div class="receipt-id">原单：${esc(receipt.business_id)}<br>操作：${esc(receipt.operation_id)}<br>流水：${esc(receipt.ledger_ids.join('、'))}<br>操作者：${esc(receipt.actor_id)}</div><div class="actions"><a class="button primary" href="#inventory">查询库存</a><a class="button" href="#reservations">留货管理</a></div>`;}
 
 async function movementPage(params){
@@ -56,8 +56,9 @@ async function movementPage(params){
   const customerFields=outboundCustomer?`${select('要货客户（选填）','customer_id',customerOptions,selectedCustomer)}
     <small>给客户出货时请选择客户，确认出库时填写单价并自动记账。不选客户的单据不会出现在客户账单中。</small>`:
     kind==='reservation_create'?`${select('客户','customer_id',customerOptions,selectedCustomer)}<a href="#customers">登记或核对客户资料</a><div class="muted">${value.basis_kind?'原单标记：'+basisLabel(value.basis_kind)+'。':''}留货不记账，提货时填写单价并记账。需要预收款时请用「客户要货」开单。</div>`:'';
-  const modes=kind==='inventory_outbound'||pickup?outboundModes(kind):'';
-  shell(type.name,type.hint,`${modes}${!current&&!params.has('single')&&!isMockMode()&&hasPermission('work_fee.manage')&&kind==='inventory_outbound'?`<div class="sale-launch"><b>客户要货</b><span>多型号 · 配件 · 统一计价</span><a class="button primary" href="#sales?kind=${kind}">＋ 新建要货单</a></div>`:''}<div class="grid opening-grid"><section class="panel"><p class="step">01 / 核对资料</p><h2>本次${type.name}</h2><form id="movement-form" class="fields">${objectFields}${customerFields}${field('本次数量','quantity',value.quantity??'','min="1" step="1"','number')}${movementTimeFields({inventory_outbound:'出库日期',reservation_create:'留货日期',reservation_pickup:'提货日期',reservation_cancel:'取消留货日期'}[kind],current)}${field(noteOptional?'办理依据与备注（可选）':'办理依据与备注','basis_note',value.basis_note||'','maxlength="1000"')}<button class="primary">保存草稿并预览</button></form></section><aside class="panel"><p class="step">02 / 人工确认</p><h2>数量影响</h2><div id="movement-preview"><div class="state">先保存草稿，${isMockMode()?'由前端模拟':'由后端计算'}影响。未确认不会改变库存或预留。</div></div></aside></div>`,'',true);
+  const outbound=kind==='inventory_outbound'||pickup;
+  const modes=outbound?outboundModes(kind):'';
+  shell(type.name,type.hint,`${modes}${!current&&!params.has('single')&&!isMockMode()&&hasPermission('work_fee.manage')&&kind==='inventory_outbound'?`<div class="sale-launch"><b>客户要货</b><span>多型号 · 配件 · 统一计价</span><a class="button primary" href="#sales?kind=${kind}">＋ 新建要货单</a></div>`:''}<div class="grid opening-grid${outbound?' outbound-layout':''}"><section class="panel"><p class="step">01 / 核对资料</p><h2>本次${type.name}</h2><form id="movement-form" class="fields">${objectFields}${customerFields}${field('本次数量','quantity',value.quantity??'','min="1" step="1"','number')}${movementTimeFields({inventory_outbound:'出库日期',reservation_create:'留货日期',reservation_pickup:'提货日期',reservation_cancel:'取消留货日期'}[kind],current)}${field(noteOptional?'办理依据与备注（可选）':'办理依据与备注','basis_note',value.basis_note||'','maxlength="1000"')}<button class="primary">保存草稿并预览</button></form></section><aside class="panel"><p class="step">02 / 人工确认</p><h2>数量影响</h2><div id="movement-preview"><div class="state">先保存草稿，${isMockMode()?'由前端模拟':'由后端计算'}影响。未确认不会改变库存或预留。</div></div></aside></div>`,'',true);
   const form=$('#movement-form'),panel=$('#movement-preview');let dirty=false;
   const originalAt=bindMovementTime(form,value.occurred?.at);
 
@@ -87,11 +88,9 @@ async function movementPage(params){
       if(dirty)return notify('请先重新保存草稿。');
       const button=confirmForm.querySelector('[type=submit]');
       try{
-        const confirmation={draft_id:bound.id,draft_version:bound.version,parameters:bound.parameters};
-        const body=priced?{confirmation,unit:feeCents(confirmForm.elements.unit.value),...payment(),confirmed:true}:confirmation;
-        const url=priced?'/sales/single/'+bound.operation_id:'/operations/'+bound.operation_id+'/confirm';
+        const checkout=priced?{unit:feeCents(confirmForm.elements.unit.value),...payment()}:null;
         button.disabled=true;
-        const receipt=await FormState.freezeWhile(form,()=>FormState.freezeWhile(confirmForm,()=>api(url,'POST',body)));
+        const receipt=await FormState.freezeWhile(form,()=>FormState.freezeWhile(confirmForm,()=>confirmMovement(bound,checkout)));
         if(!form.isConnected)return;
         current.state='succeeded';panel.innerHTML=movementReceipt(receipt);
         form.querySelectorAll('input,select,button').forEach(x=>x.disabled=true);
@@ -101,31 +100,185 @@ async function movementPage(params){
   form.onsubmit=async event=>{event.preventDefault();const payload={parameters:movementParameters(form,kind,selected,originalAt,value.basis_kind)};try{const saved=await FormState.freezeWhile(form,()=>current?api('/drafts/'+current.id,'PATCH',{...payload,expected_version:current.version}):api('/drafts','POST',{...payload,kind}));if(!form.isConnected)return;current=saved;delete form.dataset.edited;history.replaceState(history.state,'','#movement?draft='+current.id+(pickupSearch?'&from=outbound':''));dirty=false;await show();}catch(error){notify(error.message);}};
   await show();
 }
+function confirmMovement(bound,checkout){
+  const confirmation={draft_id:bound.id,draft_version:bound.version,parameters:bound.parameters};
+  return checkout?api('/sales/single/'+bound.operation_id,'POST',{confirmation,...checkout,confirmed:true}):
+    api('/operations/'+bound.operation_id+'/confirm','POST',confirmation);
+}
+
+function pickupStep(line){
+  if(line.model_id)return 1;
+  return /^(个|件|台|套|只|根|支|把|块|张|颗|枚|对)$/.test(line.unit.trim())&&Number.isInteger(line.left)?1:0.001;
+}
+
+function pickupDialog(row){
+  const order=!!row.lines,priced=hasPermission('work_fee.manage');
+  const customer=order?row.customer:row.customer.display_name;
+  const items=order?row.lines.map((l,i)=>({...l,key:'q'+i,left:l.left/1000})).filter(l=>l.left):
+    [{name:row.model.name,warehouse:row.warehouse.name,key:'quantity',left:row.remaining_quantity,unit:'台'}];
+  const content=`
+    <small>单号 ${esc(row.id.slice(0,8))} · ${items.length} 项待提${items.length>1?' · 暂不提的商品填 0':''}</small>
+    <div class="pickup-items">${items.map(l=>`<div class="pickup-item">
+      <div class="pickup-name"><strong>${esc(l.name)}</strong><small>${esc(l.warehouse||'临时配件')} · 待提 ${l.left} ${esc(l.unit)}</small></div>
+      <div class="pickup-inputs">
+        ${field('本次提货（'+esc(l.unit)+'）',l.key,l.left,`required min="${items.length>1?0:pickupStep(l)}" max="${l.left}" step="${pickupStep(l)}"`,'number')}
+        ${!priced?'':order?field('原单价（元）','price_'+l.key,(l.price/100).toFixed(2),'readonly'):feeMoneyField('单价（元）','unit','',true)}
+      </div></div>`).join('')}</div>
+    <details class="pickup-info"><summary>提货日期与依据</summary>
+      ${order?`<p>按确认时的北京时间登记 · ${esc(row.note||'客户要货单')}</p>`:
+        movementTimeFields('提货日期')+field('提货依据与备注','basis_note','留货单 '+row.id.slice(0,8),'required maxlength="1000"')}
+    </details>
+    ${order&&row.lines.some(l=>l.gross>l.total)?'<small>本次货款已按整单优惠计算。</small>':''}
+    ${priced?checkoutFields():''}
+    <div class="state" data-preview hidden></div>`;
+  const title='办理提货 · '+customer;
+  const quantities=()=>row.lines.map((l,i)=>Math.round(Number(form.elements['q'+i]?.value||0)*1000));
+  const form=order?billDialog(title,content,'/sales/'+row.id,()=>({
+    ...payment(),version:row.version,mode:'pickup',quantities:quantities()
+  }),()=>render()):openBillForm(title,content);
+  const submitOrder=form.onsubmit;
+  const dialog=form.closest('dialog'),submit=form.querySelector('[type=submit]');
+  dialog.classList.add('pickup-dialog');
+  const preview=form.querySelector('[data-preview]'),error=form.querySelector('[role=alert]');
+  const fields=form.elements,originalAt=order?null:bindMovementTime(form);
+  const payment=priced?bindCheckout(form,order?row.customer_id:row.customer.id,()=>{
+    if(order)return saleDeliveryAmount(row.lines,quantities(),true);
+    const unit=feeCents(fields.unit.value);
+    return unit===null?NaN:unit*Number(fields.quantity.value);
+  },false,false,order?row.prepaid_left:0):null;
+  let draft,ready=false,verify=false;
+  function resetPreview(){
+    if(verify)return;
+    ready=false;
+    preview.hidden=true;
+    error.textContent='';
+    submit.textContent='核对提货';
+  }
+  resetPreview();
+  form.addEventListener('input',resetPreview);
+  form.querySelector('[data-full]')?.addEventListener('click',resetPreview);
+  async function finish(receipt){
+    if(!dialog.isConnected)return;
+    dialog.close();
+    await render();
+    notify(`已提货 ${receipt.quantity} 台${receipt.checkout?' · 货款 '+feeMoney(receipt.checkout.amount)+' · 实收 '+feeMoney(receipt.checkout.received):''}`);
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(submit.disabled)return;
+    error.textContent='';
+    if(order&&ready)return submitOrder(event);
+    dialog.oncancel=e=>e.preventDefault();
+    try{
+      if(verify){
+        const result=await FormState.freezeWhile(form,()=>api('/operations/'+draft.operation_id));
+        if(result.state==='succeeded')return finish(result.result);
+        if(result.state!=='pending')throw new Error('原操作已失效，请刷新后重新办理。');
+        verify=submit.formNoValidate=false;
+        resetPreview();
+        error.textContent='原操作尚未完成，请重新核对。';
+        return;
+      }
+      let stockAfter;
+      if(order){
+        if(!quantities().some(Boolean))throw new Error('请至少选择一项商品提货。');
+        payment();
+      }else if(!ready){
+        if(priced)payment();
+        const parameters=movementParameters(form,'reservation_pickup',row,originalAt);
+        draft=await FormState.freezeWhile(form,()=>draft?
+          api('/drafts/'+draft.id,'PATCH',{parameters,expected_version:draft.version}):
+          api('/drafts','POST',{parameters,kind:'reservation_pickup'}));
+        if(!draft.preview){
+          form.querySelector('.pickup-info').open=true;
+          showMovementBoundary(form,draft.missing_fields);
+          throw new Error('请补充'+draft.missing_fields.map(key=>key==='basis_note'?'提货依据':inboundMissing(key)).join('、'));
+        }
+        const {reservation,after}=draft.preview;
+        if(reservation.version!==row.version||reservation.customer_id!==row.customer.id)throw new Error('留货记录已变化，请刷新列表后重新办理。');
+        stockAfter=after.on_hand;
+      }
+      if(!ready){
+        preview.textContent=items.filter(l=>Number(fields[l.key].value)).map(l=>{
+          const qty=Number(fields[l.key].value),left=Math.round((l.left-qty)*1000)/1000;
+          return `${l.name} · 本次提 ${qty} ${l.unit} · 本单还剩 ${left} ${l.unit}`;
+        }).join('\n');
+        if(stockAfter!=null)preview.textContent+=`\n提货后在库 ${stockAfter} 台`;
+        preview.hidden=false;
+        ready=true;
+        submit.textContent=priced?'确认提货并记账':'确认提货';
+        submit.scrollIntoView({block:'nearest'});
+        return;
+      }
+      const checkout=priced?{unit:feeCents(fields.unit.value),...payment()}:null;
+      const receipt=await FormState.freezeWhile(form,()=>confirmMovement(draft,checkout));
+      await finish(receipt);
+    }catch(e){
+      if(ready&&(!e.status||e.status>=500)){
+        verify=submit.formNoValidate=true;
+        submit.textContent='核验原提货结果';
+      }
+      error.textContent=e.message;
+    }finally{dialog.oncancel=null;}
+  };
+}
+
+function reservationHeader(customer,contact,status,pending,date,id,count){
+  return `<header>
+    <div><div class="sale-identity"><strong>${esc(customer)}</strong><span class="sale-status ${pending?'waiting':''}">${status}</span></div>
+      ${contact?`<small>${esc(contact)}</small>`:''}</div>
+    <div class="sale-ref">${esc(date)} · ${count} 项商品<small>单号 ${esc(id.slice(0,8))}</small></div>
+  </header>`;
+}
+
+function reservationProducts(lines,priced){
+  return `<div class="sale-products">
+    <div class="sale-product sale-head"><span>商品 / 库房</span><span>${priced?'单价 × 数量':'原留货'}</span><span>${priced?'原价小计':'已取消'}</span><span>已提</span><span>待提</span></div>
+    ${lines.map(l=>{
+      const unit=esc(l.unit);
+      return `<div class="sale-product">
+        <div class="sale-name">${icon(l.warehouse?'box':'wrench')}<div><b>${esc(l.name)}</b><small>${esc(l.warehouse||'临时配件')}</small></div></div>
+        ${priced?`<span class="sale-unit">${feeMoney(l.price)} × ${l.qty/1000} ${unit}</span>
+          <b class="sale-subtotal"><span>原价小计 </span>${feeMoney(l.gross)}</b>`:
+          `<div class="sale-unit"><span>原留货 </span>${l.qty} ${unit}</div>
+          <div class="sale-subtotal"><span>已取消 </span>${l.cancelled} ${unit}</div>`}
+        <div class="sale-picked"><span>已提 </span>${priced?l.picked/1000:l.picked} ${unit}${priced&&l.qty>l.left+l.picked?`<small>已取消 ${(l.qty-l.left-l.picked)/1000} ${unit}</small>`:''}</div>
+        <div class="sale-left"><b class="${l.left?'waiting':''}"><span>待提 </span>${priced?l.left/1000:l.left} ${unit}</b></div>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+function reservationLedger(warehouse,model,reservation,label='查看流水'){
+  return `<a class="button hold-ledger" href="#ledger?warehouse=${warehouse}&model=${model}&reservation=${reservation}">${icon('file')}${esc(label)}</a>`;
+}
+
 function renderReservations(results,rows,pickup,scoped=false){
-  results.innerHTML=rows.length?rows.map(row=>{
+  results.innerHTML=rows.length?rows.map((row,index)=>{
     const pickupHref=movementLink('reservation_pickup',encodeURIComponent(row.id))+(pickup?'&from=outbound':'');
-    const pickupButton=!row.sale_id&&hasPermission('reservation.pickup')?`<a class="button primary" href="${pickupHref}">办理提货</a>`:'';
+    const pickupButton=!row.sale_id&&hasPermission('reservation.pickup')?
+      (isMockMode()?`<a class="button primary" href="${pickupHref}">办理提货</a>`:`<button class="primary" data-pickup="${index}">办理提货</button>`):'';
     const cancelButton=!row.sale_id&&!pickup&&hasPermission('reservation.cancel')?`<a class="button" href="${movementLink('reservation_cancel',row.id)}">取消留货</a>`:'';
-    const actions=row.remaining_quantity&&(pickupButton||cancelButton)?`<div class="actions">${pickupButton}${cancelButton}</div>`:'';
-    const ledger=pickup?'':`<a class="button hold-ledger" href="#ledger?warehouse=${row.warehouse.id}&model=${row.model.id}&reservation=${row.id}">${icon('file')}查看流水</a>`;
+    const actions=row.remaining_quantity?cancelButton+pickupButton:'';
+    const ledger=pickup?'':reservationLedger(row.warehouse.id,row.model.id,row.id);
     const left=row.remaining_quantity, picked=row.picked_quantity, cancelled=row.cancelled_quantity;
     const status=left?(picked?'部分已提':'待提货'):cancelled?(picked?'余货已取消':'已取消'):'已提完';
-    const tone=left?'open':cancelled?'closed':'done';
-    const date=row.is_opening?'期初留货':row.reserved_on?'留货日期 '+row.reserved_on:'留货日期未记录';
+    const date=row.is_opening?'原有留货':row.reserved_on||'留货日期未记录';
     const note=(row.basis_note||'').trim();
-    const quantities=[['还可提',left],[row.is_opening?'期初留货':'原留货',row.registered_quantity],['已提',picked],['已取消',cancelled]];
-    return `<article class="reservation hold-card" data-tone="${tone}">
-      <div class="hold-main"><div>
-        <div class="hold-title"><h3>${esc(scoped?row.model.name:row.customer.display_name)}</h3><span>${status}</span></div>
-        ${scoped?`<p class="hold-product">${esc(row.warehouse.name)}</p>`:`<p class="hold-product">${esc(row.model.name)} · ${esc(row.warehouse.name)}</p>
-        <p>${esc(row.customer.phone||'电话未登记')} · ${esc(row.customer.address||'地址未登记')}</p>`}
+    const contact=scoped?'':[row.customer.phone,row.customer.address].filter(Boolean).join(' · ');
+    const line={name:row.model.name,warehouse:row.warehouse.name,unit:'台',qty:row.registered_quantity,picked,left,cancelled};
+    return `<article class="sale-card hold-card">
+      ${reservationHeader(row.customer.display_name,contact,status,left,date,row.id,1)}
+      ${reservationProducts([line],false)}
+      <div class="sale-bottom">
+        ${note&&!/^口头(?:约定|留货)?[。.]?$/.test(note)?`<p class="sale-note">备注 · ${esc(note)}</p>`:''}
+        ${ledger||actions?`<div class="sale-actions">${ledger}${actions}</div>`:''}
       </div>
-      <dl>${quantities.map(([label,n])=>`<div><dt>${label}</dt><dd>${n}<small> 台</small></dd></div>`).join('')}</dl></div>
-      <div class="hold-footer"><div class="hold-info">
-        <span>${esc(date)}</span>
-        ${note&&!/^口头(?:约定|留货)?[。.]?$/.test(note)?`<span>备注 · ${esc(note)}</span>`:''}
-      </div><div class="hold-links">${ledger}${actions}</div></div></article>`;
+    </article>`;
   }).join(''):scoped?'<div class="state">当前条件下没有留货记录。</div>':pickup?'<div class="state">没有匹配的待提预留，请核对查询条件。</div>':'<div class="state">当前登记范围内没有匹配预留，请核对条件。不能据此认定客户从未留货。</div>';
+  results.querySelectorAll('[data-pickup]').forEach(button=>{
+    button.onclick=()=>pickupDialog(rows[button.dataset.pickup]);
+  });
 }
 
 async function customerReservations(customer){
@@ -178,12 +331,12 @@ async function customerReservations(customer){
   draw();
 }
 
-function showSales(results,orders){
+function showSales(results,orders,pickup=false){
   if(!orders.length)return;
   if(!results.querySelector('.hold-card'))results.innerHTML='';
   const panel=document.createElement('div');
   results.prepend(panel);
-  saleCards(panel,orders);
+  saleCards(panel,orders,!pickup);
 }
 
 async function reservationsPage(params=new URLSearchParams(),pickup=false){
@@ -228,7 +381,7 @@ async function reservationsPage(params=new URLSearchParams(),pickup=false){
       const q=(query.get('q')||'').trim().toLowerCase();
       showSales(results,orders.filter(o=>[o.customer,o.phone,o.address,o.id,...o.lines.map(l=>l.name)].some(v=>v&&v.toLowerCase().includes(q))&&
         o.lines.some(l=>(!activeOnly||l.left)&&(!query.has('warehouse_id')||query.get('warehouse_id')===l.warehouse_id)&&
-          (!query.has('model_id')||query.get('model_id')===l.model_id))));
+          (!query.has('model_id')||query.get('model_id')===l.model_id))),pickup);
     }catch(error){if(results.isConnected&&version===queryVersion)notify(error.message);}
   };
   if(saved||(!isMockMode()&&hasPermission('work_fee.manage')))search.requestSubmit();
@@ -241,7 +394,7 @@ async function customerPage(){
 async function ledgerPage(params){
   await loadCatalog();
   const customers=hasPermission('reservation.confirm')?await api('/catalog/customers'):[];
-  const names={opening:'期初建账',inbound:'入库',outbound:'普通出库',reserve:'留货',cancel:'取消留货',pickup:'预留提货',adjustment:'盘点调整',correction:'原单更正'};
+  const names={opening:'登记初始库存',inbound:'入库',outbound:'普通出库',reserve:'留货',cancel:'取消留货',pickup:'预留提货',adjustment:'盘点调整',correction:'原单更正'};
   const reservation=params.get('reservation'),documentId=params.get('document');
   shell('库存流水','按登记先后追溯每笔变动，余额为登记后数量',`${stockTabs('ledger')}
     <section class="panel"><form id="ledger-form" class="fields">
@@ -286,7 +439,7 @@ async function ledgerPage(params){
       const rows=await api('/inventory/ledger?'+query);
       if(request!==serial||!panel.isConnected)return;
       panel.innerHTML=`<h2>${params.get('kind')==='adjustment'&&query.get('kind')==='adjustment'?'盘点历史':'变动明细'}</h2>`+
-        (rows.length?rows.slice(0,50).map(card).join(''):'<div class="state">没有匹配流水，建账前的记录未覆盖。</div>')+
+        (rows.length?rows.slice(0,50).map(card).join(''):'<div class="state">没有匹配流水，开始记录前的记录未覆盖。</div>')+
         `<div class="stock-buttons">${offset?'<button data-page="-50">上一页</button>':''}${rows.length>50?'<button data-page="50">下一页</button>':''}</div>`;
       panel.querySelectorAll('[data-page]').forEach(btn=>btn.onclick=()=>search(offset+Number(btn.dataset.page)));
     }catch(error){if(request===serial)panel.textContent=error.message;}

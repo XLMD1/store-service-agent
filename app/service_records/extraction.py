@@ -10,6 +10,7 @@ LABELS = {
     '姓名': 'customer_name', '客户': 'customer_name', '客户称呼': 'customer_name',
     '电话': 'phone', '联系电话': 'phone', '手机': 'phone', '手机号': 'phone',
     '地址': 'address', '服务地址': 'address',
+    '工作内容': 'problem', '服务内容': 'problem', '安装内容': 'problem', '服务日期': 'repair_date', '安装日期': 'repair_date',
     '问题': 'problem', '问题描述': 'problem', '故障': 'problem', '故障描述': 'problem',
     '型号': 'model', '设备型号': 'model', '故障码': 'error_code',
     '维修日期': 'repair_date', '维修时间': 'repair_date',

@@ -1,5 +1,21 @@
 # 门店售后与库存协作智能体 · 项目架构
 
+### 分项对账
+
+GET /api/billing/people 按类别提供选择项。GET /api/billing/period 指定 person_id 时按编号筛选汇总、明细、提醒和 Excel，不返回月度快照及确认版本。
+
+GET /api/billing/period 的 details 按人员编号分组，excel=true 输出相同范围的汇总与明细。明细与汇总共用同一批账目，月度确认的快照仍只保存汇总。
+
+GET /api/billing/period 按 scope、start、end 查询客户或工费，包含起止日。POST /api/billing/period 校验已结束月份及对应类别的版本后单独保存。读取最近一次包含该类别的月度快照，兼容旧合并记录。
+
+### 供货商对账
+
+指定 start 后，cutoff 为开始日前一天，分组 opening 为此前入库单截至 cutoff 的未付金额合计（分）。按有效修订和撤销结果重算，付款、退款按实际日期截断。状态筛选限定期间入库单，已显示供货商的此前欠款不按当前单据状态重算。期间订单、往来和可执行操作保持原范围。
+
+GET /api/inventory/suppliers 的 exact_supplier 精确匹配入库单最新供货商名称，列表和 Excel 复用同一筛选逻辑。
+
+迁移 0030 新增 supplier_entries，以操作编号幂等、入库单及序号唯一。GET /api/inventory/suppliers 返回按供货商分组的有效入库与往来，excel=true 导出同范围。POST /api/inventory/suppliers/{document_id} 在事务中校验老板权限、人工确认、入库单版本和往来序号，锁定原单后追加付款、退款、撤销或资料修订。进货分析与对账均使用最新修订的供货商和单价，初始回执保留原值。金额单位为分。
+
 ### 工费汇总
 
 工费台账按工作日筛选时，在分页前汇总有效申报笔数、申报金额与核定金额。排除作废和未申报记录，未核定金额不计入核定合计。按结算日查询时不重复累计申报额。明细金额为整项合计。
@@ -516,7 +532,7 @@ JSON字段使用`snake_case`。登录主体、权限、确认人、登记时间�
 | 接口 | 请求要点 | 返回与约束 |
 | --- | --- | --- |
 | `POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me` | 登录提交用户名/密码；退出撤销当前会话 | 返回当前主体和职责；首次负责人通过受控初始化建立，不提交默认密码；Cookie为HttpOnly，HTTPS启用Secure并采用SameSite策略；写接口含登录/退出做来源和CSRF防护，具体令牌流程在M1-01验证 |
-| `GET /api/catalog/warehouses`、`GET /api/catalog/models` | 登录后查询；停用项可按当前用途区分 | 稳定ID与名称；维护仅负责人可显式提交确认表单，后端留痕；维护写入字段随M1-02实际需要细化 |
+| `GET /api/catalog/warehouses`、`GET /api/catalog/models` | 要求 `inventory.read`，师傅无此权限。停用项可按当前用途区分 | 稳定ID与名称；维护仅负责人可显式提交确认表单，后端留痕；维护写入字段随M1-02实际需要细化 |
 | `GET /api/inventory/balance?warehouse_id=…&model_id=…` | 当前主体有`inventory.read` | 返回对象、`status / t0 / on_hand / reserved / available / version / queried_at`；未建账时状态为`uninitialized`，数量、T0和版本为null；已建账为0返回0和真实版本 |
 | `POST /api/drafts` | `kind / parameters`；首个切片支持`inventory_opening`和`inventory_inbound` | 后端读取目标状态、规范化参数；返回草稿ID/版本、缺项、预计影响和目标版本；具备条件时分配绑定当前主体的`operation_id`，否则不生成可执行确认 |
 | `PATCH /api/drafts/{id}` | `expected_version / parameters` | 校验访问权限和旧版本；编辑后版本增加、旧操作不可执行；重新读取目标状态并预览，满足条件才产生新操作标识；已成功草稿拒绝编辑 |
@@ -632,3 +648,21 @@ M1-06后续侧栏反馈（2026-11-04）：用户撤回待核对月份变更。�
 要货单交付和老板单品结算（`/api/sales/single/{operation_id}`）共用账单服务。库存确认、货款和实际收款同一事务提交，货款按交付日入账，实收按收款当日登记。确认时复核客户净余额和可抵扣金额，余额变化需重新核对。重试复用原操作编号，旧单不批量回填。未关联客户的普通出库仅变更库存。
 
 留货预收沿用 billing_entries。receipt 的 prepaid_order 标明专属订单，goods 的 prepaid_used 按每次实际交付金额抵扣。取消时以剩余数量按累计分摊计算预付上限。超出部分登记 refund 或 release，后者只转可用余额，不新增现金收款。账单 advance 为含订单预款的总余额，available 为可用余额，reserved 按订单展示专属款。按账务日期重算，旧数据无需迁移。
+
+## 客户对账业务筛选
+
+客户对账 GET /api/billing/period 可传 business=goods、installation 或 repair。先按客户全账计算期初及期末分配，再按要货单或工单类型筛选。分类结果只用于查询和 Excel 导出，不生成月度快照。
+
+## 工费账本与工费对账
+
+个人记工使用 manual 工作类型。WorkerFee.report.pending_deduction 保存扣款申请，确认后转入 settlement.parts。老板提交 confirm_deduction 时可用 collection_id 指定代收款或 offline 线下扣取，省略时沿用旧申请的来源。确认时校验师傅、日期与可用余额，只写入结算明细，不新增客户收款。批量核对通过 /api/work-fees/batch 显式传 action=approve，按操作号重放，校验版本及同一师傅，失败整体回滚。汇总按工作日计已确认工费，按实际发生日计付款与抵扣。
+
+## 工单列表合并查询
+
+GET /api/tickets?include_history=true 为老板按档案编号左连接工单，将无对应工单且未作废的记录放在 history 中。默认查询和师傅派工范围不变。地址历史接口可传 record_id，仅返回该地址对应的指定档案。
+
+工单列表的地址汇总复用 /api/service-records/directory，voided 为 false 时仅列有效记录，为 true 时仅列已作废记录，省略时保持原查询规则。先筛选再按服务地址档案编号分组。
+
+### 历史资料分类（2026-12-22）
+
+归档预览绑定 work_kind，确认时重新校验客户归属，将类型写入 ServiceRecord.fields，修订保留。客户和地址分类按有效记录汇总，已转工单使用工单类型。旧档案没有类型时不推断。资料列表 view 过滤在分页前执行，未传 view 保留原接口。

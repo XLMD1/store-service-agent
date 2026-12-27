@@ -73,6 +73,26 @@ class InboundParameters(StrictModel):
     basis_note: str = Field(default='', max_length=1000)
 
 
+class Purchase(StrictModel):
+    supplier: str = Field(default='', max_length=100)
+    unit_cents: int | None = Field(default=None, strict=True, ge=0, le=999999999)
+
+    @field_validator('supplier')
+    @classmethod
+    def clean_supplier(cls, value):
+        return value.strip()
+
+
+class ArrivalParameters(InboundParameters):
+    purchase: Purchase | None = None
+
+    @model_validator(mode='after')
+    def check_amount(self):
+        if self.purchase and self.quantity and (self.purchase.unit_cents or 0) * self.quantity > 99999999999999:
+            raise ValueError('Purchase amount exceeds limit')
+        return self
+
+
 class OutboundParameters(InboundParameters):
     customer_id: UUID | None = None
 

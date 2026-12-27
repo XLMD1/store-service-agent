@@ -52,7 +52,7 @@ test('workbench keeps each task input, submits to its own mode, and filters the 
     assert.equal(form.contains(provider),false);
     assert.equal(provider.hidden,false);
     assert.equal(h.d.querySelector('.service-shortcuts a[href="#service-agent"]'),null);
-    assert.ok(h.d.querySelector('.service-shortcuts a[href="#sources"]'));
+    assert.equal(h.d.querySelector('.service-shortcuts a[href="#sources"], .store-nav a[href="#sources"]'),null);
     form.elements.text.value='库存未发内容';
     h.d.querySelector('[data-workbench-mode=service]').click();
     assert.equal(provider.hidden,true);
@@ -260,13 +260,18 @@ test('desktop groups close on navigation and highlight the active destination',a
 
 test('服务菜单按权限显示老板的客户管理和师傅的个人入口',async()=>{
   for(const [permission,title,items] of [
-    ['work_fee.manage','客户与服务',['客户管理','售后工单','维修辅助','工费台账']],
+    ['work_fee.manage','客户与服务',['客户管理','服务工单','维修辅助','工费账本']],
     ['work_fee.report','上门服务',['我的工单','维修辅助','我的工费']]
   ]){
-    const user={username:'样例',permissions:['inventory.read','service.read','repair.answer',permission]};
+    const user={username:'样例',permissions:[...(permission==='work_fee.manage'?['inventory.read']:[]),'service.read','repair.answer',permission]};
     const h=await harness('home',call=>call.path==='/api/auth/me'?new Response(JSON.stringify(user)):undefined);
     try{
       const menu=h.d.querySelector('[data-nav-group=service]');
+      assert.ok(h.d.querySelector('a[href="#home"]'));
+      assert.ok(h.d.querySelector('a[href="#task-center"]'));
+      if(permission==='work_fee.report'){
+        assert.equal(h.d.querySelector('a[href="#inventory"],a[href="#reservations"],a[href="#pending"]'),null);
+      }
       assert.equal(menu.querySelector('summary').textContent,title);
       assert.deepEqual([...menu.querySelectorAll('.nav-label')].map(el=>el.textContent),items);
     }finally{h.dom.window.close();}
@@ -311,7 +316,7 @@ test('service source retains original and request id until a saved response and 
     const ok=value=>new Response(JSON.stringify(value),{status:200});
     if(call.path==='/api/auth/me')return ok({username:'sample',permissions:['inventory.read','service.read','service.draft']});
     if(call.path==='/api/sources/policy')return ok({text_max_chars:12000});
-    if(call.path==='/api/sources?offset=0')return ok({items:[],next_offset:null});
+    if(call.path==='/api/sources?offset=0&view=all')return ok({items:[],next_offset:null});
     if(call.path==='/api/sources'&&call.method==='POST'){
       posts.push(call.body);
       if(posts.length===1)throw new Error('simulated lost response');

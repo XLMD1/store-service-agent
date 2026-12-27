@@ -88,3 +88,14 @@ class SaleOrder(Base):
     note: Mapped[str] = mapped_column(String(500))
     lines: Mapped[list] = mapped_column(JSONB)
     events: Mapped[list] = mapped_column(JSONB)
+
+
+class SupplierEntry(Base):
+    __tablename__ = 'supplier_entries'
+    __table_args__ = (UniqueConstraint('document_id', 'sequence'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    document_id: Mapped[str] = mapped_column(ForeignKey('inventory_documents.id'))
+    sequence: Mapped[int] = mapped_column(Integer)
+    actor_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    details: Mapped[dict] = mapped_column(JSONB)

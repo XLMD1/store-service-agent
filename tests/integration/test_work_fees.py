@@ -100,6 +100,9 @@ def test_shared_work_is_separate_per_worker_and_settlement_is_correctable(applic
                       occurred_on='2026-11-12', note='老板已核实扣款').json() == settled.json()
         assert decide(owner, settled.json(), 'paid', occurred_on='2026-11-12', note='再付一次').status_code == 409
         assert owner.get(BASE).json()['totals'] == {'payable': 5000, 'deducted': 10000, 'paid': 0}
+        assert decide(first, settled.json(), 'reopen', reason='师傅无权撤销').status_code == 403
+        assert decide(owner, settled.json(), 'reopen').status_code == 422
+        assert decide(owner, settled.json(), 'reopen', reason='   ').status_code == 422
         reopened = decide(owner, settled.json(), 'reopen', reason='确认师傅已全额交回')
         assert reopened.status_code == 200, reopened.text
         assert owner.get(BASE).json()['totals'] == {'payable': 15000, 'deducted': 0, 'paid': 0}

@@ -1,5 +1,7 @@
 # 项目文档入口
 
+[业务与数据库检查记录](guides/audit-2026-12-27.md) · [门店外访问方案与回退步骤](guides/store-remote-access.md) · 待门店试点
+
 [老板与师傅操作手册](guides/store-workflow-2026-12-14.html) · 下载后在浏览器打开，可按角色筛选、搜索和打印。
 
 [M7 业务整合](plans/development-plan-v1.0.md#m7-业务整合) · [页面记录](design/design-resources.html#m7)

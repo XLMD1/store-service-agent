@@ -64,7 +64,8 @@ def saved_archive(db, draft):
 
 def archive_receipt(record):
     return {'id': record.id, 'contact_id': record.contact_id, 'operation_id': record.operation_id,
-            'archived_at': record.archived_at.astimezone(UTC).isoformat()}
+            'archived_at': record.archived_at.astimezone(UTC).isoformat(),
+            **({'work_kind': record.fields['work_kind']} if record.fields.get('work_kind') else {})}
 
 
 @router.post('/directory', dependencies=[Depends(check_write)])
@@ -72,6 +73,7 @@ def directory(payload: DirectorySearch, user=Depends(current_user), db=Depends(d
     ensure_permission(db, user, 'service.read')
     contact, record = ServiceContact, ServiceRecord
     fields = record.fields
+    work_kind = func.coalesce(Ticket.kind, fields['work_kind'].astext)
     q = normalize('NFKC', payload.q).strip()
     worker = payload.worker_name.strip()
     model = normalize('NFKC', payload.model).strip()
@@ -80,9 +82,11 @@ def directory(payload: DirectorySearch, user=Depends(current_user), db=Depends(d
         raise HTTPException(422, 'Invalid query')
     query = select(record.id.label('rid'), record.contact_id, record.archived_at).join(
         contact, contact.id == record.contact_id)
+    if payload.voided is not None:
+        query = query.where(record.voided.is_(payload.voided))
     if payload.kind:
-        query = query.join(Ticket, Ticket.record_id == record.id).where(
-            Ticket.kind == payload.kind, record.voided.is_(False))
+        query = query.outerjoin(Ticket, Ticket.record_id == record.id).where(
+            work_kind == payload.kind, record.voided.is_(payload.voided is True))
     if q:
         matches = [contact.address_key.contains(address_key(q), autoescape=True),
                    contact.name.icontains(q, autoescape=True)]
@@ -117,10 +121,10 @@ def directory(payload: DirectorySearch, user=Depends(current_user), db=Depends(d
                       .offset(payload.offset).limit(PAGE_SIZE + 1)).all()
     kinds = {}
     if rows:
-        for cid, kind in db.execute(select(record.contact_id, Ticket.kind)
-                .join(Ticket, Ticket.record_id == record.id)
+        for cid, kind in db.execute(select(record.contact_id, work_kind)
+                .outerjoin(Ticket, Ticket.record_id == record.id)
                 .where(record.contact_id.in_([c.id for c, _ in rows[:PAGE_SIZE]]),
-                       record.voided.is_(False)).distinct().order_by(Ticket.kind)):
+                       record.voided.is_(False), work_kind.is_not(None)).distinct().order_by(work_kind)):
             kinds.setdefault(cid, []).append(kind)
     return {'items': [{**contact_summary(c), 'archived_at': r.archived_at.isoformat(), 'voided': r.voided,
                        'ticket_kinds': kinds.get(c.id, []),
@@ -148,11 +152,11 @@ def contact_candidates(db, query, offset=0):
 
 
 @router.get('/contacts/{contact_id}')
-def history(contact_id: UUID, offset: int = Query(0, ge=0), user=Depends(current_user),
+def history(contact_id: UUID, offset: int = Query(0, ge=0), record_id: UUID | None = None, user=Depends(current_user),
             db=Depends(database, scope='function')):
     ensure_permission(db, user, 'service.read')
     contact = find_contact(db, contact_id)
-    return {'contact': contact_summary(contact), **contact_history(db, user, contact.id, offset)}
+    return {'contact': contact_summary(contact), **contact_history(db, user, contact.id, offset, record_id=str(record_id) if record_id else None)}
 
 
 def contact_history(db, user, contact_id, offset=0, *, active_only=False, record_id=None):
@@ -291,7 +295,10 @@ def apply_revision(record_id: UUID, payload: RevisionConfirm, user=Depends(curre
         reviewed = set(payload.changes)
         values['uncertain_fields'] = [name for name in values.get('uncertain_fields', []) if name not in reviewed]
         try:
+            kind = values.pop('work_kind', None)
             values = DraftFields.model_validate(values).model_dump()
+            if kind:
+                values['work_kind'] = kind
         except ValidationError as error:
             raise HTTPException(422, 'Invalid corrected fields') from error
         if not (values['problem'] or '').strip():
