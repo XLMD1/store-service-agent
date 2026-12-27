@@ -1,0 +1,39 @@
+#account-security-open{
+  display:flex;gap:10px;align-items:center;width:100%;margin:12px 0 8px;
+  color:#00695e;background:#e8f7f3;border-color:#d4ebe6;font-weight:700;
+}
+#account-security-open:hover{background:#d6f1ea}
+#account-security-open svg{width:20px;height:20px}
+#account-security-open .icon{margin-left:auto;width:16px}
+#account-security{
+  width:min(460px,94vw);padding:0;max-height:92dvh;overflow:auto;overscroll-behavior:contain;
+  border:1px solid #dce8e6;border-radius:20px;color:#162e42;background:white;
+  box-shadow:0 22px 70px #10283836;margin:auto;
+}
+#account-security::backdrop{background:#10283c66}
+#account-security header{
+  display:flex;align-items:center;gap:12px;padding:20px 24px;
+  background:linear-gradient(110deg,#e6f7f2,#f9fcfc);border-bottom:1px solid #dcece8;
+}
+#account-security header svg{width:42px;height:42px;padding:8px;background:#00796d;color:white;border-radius:13px}
+#account-security h2{margin:0;font-size:20px}
+#account-security header small{color:#496373;overflow-wrap:anywhere}
+#account-security [data-close]{margin-left:auto;font-size:23px;min-width:42px;background:white;color:#456172;padding:0}
+.security-body{padding:22px 24px}
+#account-security nav:not([hidden]){display:flex;padding:4px;background:#f1f5f6;border-radius:12px;margin-bottom:18px}
+#account-security nav button{flex:1;border:none;font-size:15px;background:transparent;color:#445d70;padding:6px}
+#account-security [aria-pressed=true]{background:white;color:#006d61;box-shadow:0 1px 5px #122e4221}
+#account-security [hidden],#account-security [role=alert]:empty{display:none}
+#account-security [role=alert]{color:#ad331a}
+#account-security form{gap:14px}
+#account-security p,.security-help p{font-size:14px;line-height:1.65;color:#536679;margin:0}
+#account-security code{display:block;user-select:all;background:#eef7f4;color:#005f53;padding:18px;border-radius:12px;overflow-wrap:anywhere;font-size:18px;line-height:1.8;margin:16px 0}
+#account-security .primary{width:100%;min-height:46px}
+#account-security [data-done]{margin-top:18px}
+.login .security-help{margin-top:12px}
+.login .security-help summary{background:transparent;color:#006b61;font-weight:600;font-size:14px}
+.security-help p{padding:6px 12px}
+@media(max-width:480px){
+  #account-security header,.security-body{padding:16px}
+  #account-security nav button{font-size:14px}
+}

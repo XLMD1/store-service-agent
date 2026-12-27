@@ -97,7 +97,7 @@ async function movementPage(params){
       }catch(error){notify(error.message);}
     };
   }
-  form.onsubmit=async event=>{event.preventDefault();const payload={parameters:movementParameters(form,kind,selected,originalAt,value.basis_kind)};try{const saved=await FormState.freezeWhile(form,()=>current?api('/drafts/'+current.id,'PATCH',{...payload,expected_version:current.version}):api('/drafts','POST',{...payload,kind}));if(!form.isConnected)return;current=saved;delete form.dataset.edited;history.replaceState(history.state,'','#movement?draft='+current.id+(pickupSearch?'&from=outbound':''));dirty=false;await show();}catch(error){notify(error.message);}};
+  form.onsubmit=async event=>{event.preventDefault();const payload={parameters:movementParameters(form,kind,selected,originalAt,value.basis_kind)};try{const saved=await FormState.freezeWhile(form,()=>current?api('/drafts/'+current.id,'PATCH',{...payload,expected_version:current.version}):api('/drafts','POST',{...payload,kind}));if(!form.isConnected)return;current=saved;if(typeof window!=='undefined')window.StoreLAN?.onSaved(form);delete form.dataset.edited;history.replaceState(history.state,'','#movement?draft='+current.id+(pickupSearch?'&from=outbound':''));dirty=false;await show();}catch(error){notify(error.message);}};
   await show();
 }
 function confirmMovement(bound,checkout){
@@ -389,7 +389,7 @@ async function reservationsPage(params=new URLSearchParams(),pickup=false){
 async function customerPage(){
   const rows=await api('/catalog/customers');
   shell('客户资料','只登记已知资料，选择明确客户；不自动合并同号或同名对象',`<section class="panel"><h2>登记要货客户</h2><form id="customer-form" class="fields">${field('客户称呼','display_name','','required maxlength="100"')}${field('已知联系方式（未知留空）','phone','','maxlength="64"')}${field('已知地址（未知留空）','address','','maxlength="500"')}${check('我已核对，确认登记此客户资料。')}<button class="primary">确认登记客户</button></form></section><section class="panel"><h2>已有客户</h2>${rows.map(row=>`<article class="row"><div><h3>${esc(row.display_name)}</h3><p>${esc(row.phone||'联系方式未知')} · ${esc(row.address||'地址未知')}</p><p class="receipt-id">${esc(row.id)}</p></div><a class="button" href="${movementLink('reservation_create')}&customer=${encodeURIComponent(row.id)}">办理留货</a></article>`).join('')||'<p class="muted">尚未登记客户资料。</p>'}</section>`,'',true);
-  $('#customer-form').onsubmit=async event=>{event.preventDefault();const form=event.target,values=Object.fromEntries(new FormData(form));values.confirmed=true;values.phone=values.phone||null;values.address=values.address||null;try{await FormState.freezeWhile(form,()=>api('/catalog/customers','POST',values));await render();notify('客户资料已登记，请人工选定后办理留货。');}catch(error){notify(error.message);}};
+  $('#customer-form').onsubmit=async event=>{event.preventDefault();const form=event.target,values=Object.fromEntries(new FormData(form));values.confirmed=true;values.phone=values.phone||null;values.address=values.address||null;try{await FormState.freezeWhile(form,()=>api('/catalog/customers','POST',values));if(typeof window!=='undefined')window.StoreLAN?.onSaved(form);await render();notify('客户资料已登记，请人工选定后办理留货。');}catch(error){notify(error.message);}};
 }
 async function ledgerPage(params){
   await loadCatalog();

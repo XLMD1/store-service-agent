@@ -23,6 +23,7 @@ async function bindVersionMenu(){
       if(data.status==='available'){
         const link=document.createElement('a');
         link.href=data.latest.url;link.textContent='下载安装包';result.append(link);
+        if(window.StoreLAN&&location.protocol==='http:')window.StoreLAN.verifyUpdate(result,data.latest);
         const badge=document.createElement('span');
         badge.className='update-badge';badge.textContent='有新版';summary.append(badge);
       }
@@ -38,7 +39,7 @@ async function bindVersionMenu(){
 }
 let lastView=null,navTarget=null;
 const pageViews=new Map();
-const editForms='#sale-form,#intake,#ticket-change,#customer-form,#movement-form,#inbound-form,#opening-form,#correction-form,#fee-new-report,#fee-report-edit,#fee-backfill,#source-form,#source-review-form,form[data-create],form[data-edit],#service-review-form,#knowledge-import';
+const editForms='#fee-proxy,#sale-form,#intake,#ticket-change,#customer-form,#movement-form,#inbound-form,#opening-form,#correction-form,#fee-new-report,#fee-report-edit,#fee-backfill,#source-form,#source-review-form,form[data-create],form[data-edit],#service-review-form,#knowledge-import';
 function hasEdits(){
   return document.querySelector('#main form[data-edited]');
 }
@@ -63,6 +64,7 @@ function followLink(event){
 }
 function clearSignedInTaskInputs(){
   pageViews.clear();
+  Object.assign(state,{warehouses:[],models:[],customers:[],draft:null});
   navTarget=null;
   lastView=null;
   for(const key of ['agentText','agentRequest','serviceWorkbenchText','serviceWorkbenchRequest','workbenchTaskMode','workbenchHistory']){
@@ -79,6 +81,7 @@ async function api(path, method='GET', body){
   if(isMockMode())return FrontendMock.request(path,method,body);
   const headers={};
   if(method!=='GET'){
+    if(state.user?.id)headers['X-Store-User']=state.user.id;
     const csrf=await fetch('/api/auth/csrf',{cache:'no-store',credentials:'same-origin'});
     if(!csrf.ok) throw new Error('暂时无法取得确认凭据，请稍后重试。');
     headers['X-CSRF-Token']=(await csrf.json()).csrf_token; headers['Content-Type']='application/json';
@@ -93,7 +96,8 @@ async function api(path, method='GET', body){
   }
   if(!response.ok){
     if(response.status===401) {state.user=null; delete state.serviceArchiveQuery;delete state.stockDirectoryQuery; clearSignedInTaskInputs(); location.hash='login';}
-    const messages={401:'登录已失效或账号密码不正确，请重新登录。',403:'当前账号无权操作，或确认凭据已失效。',409:'数据或草稿已变化，请重新查询、预览并确认。',422:'输入不符合要求，请核对数量、时间、资料状态及留货依据。',429:'登录尝试过多，请在5分钟后重试。',404:'未找到对应资料或草稿。'};
+    const messages={503:'门店正在维护，请保留输入，稍后核对再提交。',401:'登录已失效或账号密码不正确，请重新登录。',403:'当前账号无权操作，或确认凭据已失效。',409:'数据或草稿已变化，请重新查询、预览并确认。',422:'输入不符合要求，请核对数量、时间、资料状态及留货依据。',429:'登录尝试过多，请在5分钟后重试。',404:'未找到对应资料或草稿。'};
+    if(response.status===409&&data?.detail==='Account changed')messages[409]='登录账号已切换，请刷新页面。';
     if(response.status===409&&data?.detail==='Address already linked')messages[409]='该服务地址已关联另一位客户。本次未保存，请核对客户和地址。';
     if(response.status===409&&data?.detail==='Customer matches changed')messages[409]='客户资料已变化，本次未建单。请点击「重新匹配」后核对。';
     const needsOpening=response.status===422&&data?.detail==='Open this warehouse/model before recording stock events';
@@ -143,7 +147,7 @@ function businessNavigation(navigation,current,title){
       pages:['service-search','tickets','repair-assistant','work-fees']},
     {id:'stock',label:'库存管理',short:'库存',pages:['inventory','inbound','sales',outbound,'reservations']},
     {id:'reports',label:'统计与核对',short:'统计',pages:['billing','business-report','statistics','ledger','correction']},
-    {id:'setup',label:'资料与设置',short:'资料',pages:['knowledge','technicians','catalog','customers','opening','deepseek-settings','settings']}];
+    {id:'setup',label:'资料与设置',short:'资料',pages:['knowledge','technicians','devices','catalog','customers','opening','deepseek-settings','settings']}];
   return groups.map(group=>{
     const rows=group.pages.map(page=>navigation.find(row=>row[0]===page)).filter(Boolean);
     if(!rows.length)return '';
@@ -293,7 +297,7 @@ function shell(title,subtitle,content,action='',secondary=false){
   const workspacePermission=hasPermission('inventory.read')?'inventory.read':'service.read';
   const navigation=[...(!isMockMode()&&permissions.some(item=>['work_fee.manage','work_fee.report'].includes(item))?[['work-fees',hasPermission('work_fee.manage')?'工费账本':'我的工费','clipboard',hasPermission('work_fee.manage')?'work_fee.manage':'work_fee.report','工费']]:[]),...(!isMockMode()?[['billing','账务对账','wallet','work_fee.manage','对账'],['home','工作台','home',workspacePermission,'工作'],['deepseek-settings','DeepSeek设置','settings','account.manage','模型'],['service-search','客户管理','file','work_fee.manage','客户'],['repair-assistant','维修辅助','wrench','repair.answer','维修']]:[]),...(isMockMode()?[['home','工作台','home',workspacePermission,'工作'],['service-search','售后档案','file','service.read','售后'],['repair-assistant','维修辅助','wrench','repair.query','维修'],['settings','资料与设置','settings','inventory.read','设置']]:[]),['inventory',isMockMode()?'库存查询':'库存中心','box','inventory.read','库存'],['reservations','留货管理','box','inventory.read','留货'],['ledger','库存流水','file','inventory.read','流水'],['pending','待核对草稿','clipboard',permissions.find(x=>['inventory.inbound','inventory.outbound','reservation.confirm','reservation.cancel','reservation.pickup','inventory.opening',...(isMockMode()?['service.draft']:['inventory.read'])].includes(x)),'草稿'],['statistics','进货统计','file','inventory.read','统计'],['correction','原单更正','settings','inventory.correct','更正'],['inbound','登记入库','plus','inventory.inbound','入库'],...(!isMockMode()&&outboundEntry()?[ [outboundEntry().slice(1),'出库','box',hasPermission('inventory.outbound')?'inventory.outbound':'reservation.pickup','出库'] ]:[]),['customers','客户资料','file','reservation.confirm','客户'],['catalog','库房与型号','settings','inventory.opening','资料'],['opening','登记初始库存','settings','inventory.opening','初始库存']].filter(row=>permissions.includes(row[3])&&(isMockMode()||!['pending','customers','ledger','correction'].includes(row[0])&&!(row[0]==='statistics'&&state.user.roles?.includes('owner'))));
   if(!isMockMode()&&hasPermission('work_fee.manage'))navigation.push(['sales','客户要货','clipboard','work_fee.manage','要货']);
-  if(!isMockMode()&&hasPermission('account.manage'))navigation.push(['technicians','师傅账号','people','account.manage','师傅']);
+  if(!isMockMode()&&hasPermission('account.manage'))navigation.push(['devices','设备与连接','settings','account.manage','设备'],['technicians','师傅账号','people','account.manage','师傅']);
   if(!isMockMode()&&permissions.includes(workspacePermission))navigation.push(['task-center','业务中心','tasks',workspacePermission,'业务']);
   if(!isMockMode()&&permissions.includes('service.read')&&permissions.some(p=>['work_fee.manage','work_fee.report'].includes(p)))
     navigation.push(['tickets',hasPermission('work_fee.manage')?'服务工单':'我的工单','clipboard','service.read','工单']);
@@ -392,7 +396,19 @@ function loginPage(){
       </form>
     </section>
   </main>`;
-  $('#login-form').onsubmit=async event=>{event.preventDefault();const form=event.target;const button=form.querySelector('button');button.disabled=true;try{state.user=await api('/auth/login','POST',Object.fromEntries(new FormData(form)));form.reset();location.hash='home';}catch(error){notify(error.message);}finally{button.disabled=false;}};
+  if(!isMockMode()){
+    $('#login-form').insertAdjacentHTML('afterend',`<details class="security-help"><summary>忘记密码？</summary>
+      <p>师傅请联系老板，在「师傅账号」中重置。</p>
+      <p>老板请在已安装的门店电脑打开 Windows 开始菜单 → 门店助手 → 恢复老板密码，使用管理员权限和预先保存的恢复码。</p></details>`);
+    try{
+      if(sessionStorage.getItem('password-updated')){
+        sessionStorage.removeItem('password-updated');
+        $('#login-form').insertAdjacentHTML('beforebegin','<p class="state" role="status">密码已修改，请用新密码重新登录。</p>');
+      }
+    }catch{/* Login works without storage. */}
+    window.StoreLAN?.profiles();
+  }
+  $('#login-form').onsubmit=async event=>{event.preventDefault();const form=event.target;const button=form.querySelector('button');button.disabled=true;try{const result=await api('/auth/login','POST',Object.fromEntries(new FormData(form)));form.reset();state.user=result.pairing?await window.StoreLAN.pair(result.pairing):result;location.hash='home';}catch(error){notify(error.message);}finally{button.disabled=false;}};
 }
 async function loadCatalog(){[state.warehouses,state.models]=await Promise.all([api('/catalog/warehouses'),api('/catalog/models')]);}
 function reservationRow(row={}){return `<div class="reservation">${select('客户','customer_id',state.customers,row.customer_id)}${field('还没提走的数量','remaining_quantity',row.remaining_quantity??'','min="1" step="1" required','number')}${field('留货依据','reservation_basis',row.basis_note||'','required maxlength="1000"')}<button type="button" data-remove>移除此项</button></div>`;}
@@ -428,7 +444,7 @@ async function openingPage(params){
     $('#verify-operation').onclick=()=>verify().catch(error=>notify(error.message));
     $('#confirm-form').onsubmit=async event=>{event.preventDefault();if(dirty)return notify('内容有修改，请重新保存草稿。');const button=event.target.querySelector('button');button.disabled=true;try{const result=await FormState.freezeWhile(form,()=>api('/operations/'+row.operation_id+'/confirm','POST',{draft_id:row.id,draft_version:row.version,parameters:row.parameters}));if(!form.isConnected)return;state.draft.state='succeeded';$('#preview').innerHTML=receiptPanel(result);form.querySelectorAll('input,select,button').forEach(x=>x.disabled=true);}catch(error){notify(error.message);button.disabled=true;}};
   };
-  form.onsubmit=async event=>{event.preventDefault();const button=$('#save-draft');button.disabled=true;try{const body={parameters:openingParams(form)};const saved=await FormState.freezeWhile(form,()=>state.draft?api('/drafts/'+state.draft.id,'PATCH',{...body,expected_version:state.draft.version}):api('/drafts','POST',{...body,kind:'inventory_opening'}));if(!form.isConnected)return;state.draft=saved;delete form.dataset.edited;history.replaceState(history.state,'','#opening?draft='+state.draft.id);dirty=false;await showPreview();}catch(error){notify(error.message);}finally{button.disabled=false;}};
+  form.onsubmit=async event=>{event.preventDefault();const button=$('#save-draft');button.disabled=true;try{const body={parameters:openingParams(form)};const saved=await FormState.freezeWhile(form,()=>state.draft?api('/drafts/'+state.draft.id,'PATCH',{...body,expected_version:state.draft.version}):api('/drafts','POST',{...body,kind:'inventory_opening'}));if(!form.isConnected)return;state.draft=saved;if(typeof window!=='undefined')window.StoreLAN?.onSaved(form);delete form.dataset.edited;history.replaceState(history.state,'','#opening?draft='+state.draft.id);dirty=false;await showPreview();}catch(error){notify(error.message);}finally{button.disabled=false;}};
   await showPreview();
 }
 async function catalogPage(){
@@ -460,6 +476,7 @@ async function render(event){
     else if(!isMockMode()&&page==='tickets')await ticketsPage(new URLSearchParams(query));
     else if(!isMockMode()&&page==='business-report')await businessReportPage(new URLSearchParams(query));
     else if(!isMockMode()&&page==='billing')await billingPage();
+    else if(!isMockMode()&&page==='devices')await window.StoreLAN.page();
     else if(!isMockMode()&&page==='sources')await sourcesPage(new URLSearchParams(query));else if(!isMockMode()&&page==='source')await sourcePage(new URLSearchParams(query));else if(!isMockMode()&&page==='service-draft')await sourceDraftReviewPage(new URLSearchParams(query));else if(!isMockMode()&&page==='service-search')await archiveSearchPage();else if(!isMockMode()&&page==='service-detail')await archiveHistoryPage(new URLSearchParams(query));else if(!isMockMode()&&page==='work-fees')await workFeesPage();else if(!isMockMode()&&page==='technicians')await technicianAccountsPage();else if(!isMockMode()&&page==='work-fee')await workFeePage(new URLSearchParams(query));else if(!isMockMode()&&page==='deepseek-settings')await agentSettingsPage();else if(!isMockMode()&&page==='task'&&hasPermission('inventory.read'))await agentTaskPage(new URLSearchParams(query));else if(!isMockMode()&&(!page||page==='home'))await agentHomePage();else if(isMockMode()&&(!page||page==='home'))await homePage();else if(isMockMode()&&page==='service-draft')await serviceDraftPage(new URLSearchParams(query));else if(isMockMode()&&page==='service-search')await serviceSearchPage(new URLSearchParams(query));else if(isMockMode()&&page==='service-detail')await serviceDetailPage(new URLSearchParams(query));else if(isMockMode()&&page==='repair-assistant')await repairPage(new URLSearchParams(query));else if(isMockMode()&&page==='settings')await settingsPage();else if(!hasPermission('inventory.read')&&!(isMockMode()&&page==='pending')){
       history.replaceState(history.state,'','#home');
       return render();
@@ -467,6 +484,7 @@ async function render(event){
   }catch(error){if(state.user){shell('页面暂时不可用',isMockMode()?'请核对权限或演示场景':'请核对权限或服务连接',`<section class="panel"><p>${esc(error.message)}</p><div class="actions"><button id="retry-page">重试当前页面</button><a class="button" href="#home">回工作台</a></div></section>`,'',true);$('#retry-page').onclick=render;}notify(error.message);}
   if(version!==renderVersion)return;
   if(typeof FrontendPickers!=='undefined')FrontendPickers.refresh();
+  if(!isMockMode())window.StoreLAN?.visit();
   if(lastView?.y)window.scrollTo(0,lastView.y);
 }
 if(typeof module!=='undefined')module.exports={api};

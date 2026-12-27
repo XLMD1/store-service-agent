@@ -10,10 +10,10 @@ from sqlalchemy import func, select
 
 from app.auth.models import User, UserRole
 from app.auth.router import check_write, current_user, database
-from app.auth.service import ensure_permission, identity, lock_accounts, now
+from app.auth.service import digest, ensure_permission, identity, lock_accounts, now
 from app.service_records.models import Ticket
 from app.work_fees.models import FeeEvent, WorkerFee, WorkOrder
-from app.work_fees.schemas import ConfirmedInput, Deduction, RequestDeduction, Settle, Version
+from app.work_fees.schemas import NotebookWork, ReportFields, ConfirmedInput, Deduction, RequestDeduction, Settle, Version
 from app.work_fees.service import payments, remaining, ticket_claims
 from app.work_fees.schemas import (Approve, Backfill, FeeDecision, FeeState, JobCreate, ReportUpdate, WorkerAdd,
                                    WorkReport)
@@ -269,6 +269,50 @@ def create_report(payload: WorkReport, user=Depends(worker), db=Depends(database
     db.add(fee)
     db.flush()
     return fee_summary(fee, work, user.username)
+
+
+class ProxyReport(ConfirmedInput):
+    operation_id: UUID
+    worker_id: UUID
+    fee_id: UUID | None = None
+    version: Version | None = None
+    report: ReportFields
+
+
+@router.post('/proxy', dependencies=[Depends(check_write)])
+def proxy(payload: ProxyReport, user=Depends(manager), db=Depends(database, scope='function')):
+    previous = db.scalar(select(FeeEvent).where(FeeEvent.actor_id == user.id,
+                                                FeeEvent.operation_id == str(payload.operation_id)))
+    if previous:
+        if previous.request_digest != digest(payload.model_dump_json()):
+            raise HTTPException(409, 'Operation changed')
+        return previous.result
+    uid = str(payload.worker_id)
+    name = db.scalar(select(User.username).join(UserRole).where(User.id == uid, UserRole.role == 'technician'))
+    if not name:
+        raise HTTPException(422, 'Unknown worker')
+    if payload.fee_id:
+        fee, work, name = find_fee(db, payload.fee_id, worker_id=uid, write=True)
+        if fee.state != 'assigned' or fee.version != payload.version:
+            raise HTTPException(409, 'Already reported')
+        if work.service_record_id:
+            claim = ticket_claims(db, work.service_record_id, uid).get(fee.id)
+            if claim and claim['blocked']:
+                raise HTTPException(409, claim['blocked'])
+    else:
+        check_notebook(db, uid, payload.report)
+        work, created = start_work(db, user, WorkReport(request_id=payload.operation_id,
+            work=NotebookWork(kind='manual', description=payload.report.result), report=payload.report))
+        if not created:
+            raise HTTPException(409)
+        fee = WorkerFee(work_id=work.id, worker_id=uid, version=0, state='assigned')
+        db.add(fee)
+    before = fee_state(fee)
+    report_fee(fee, payload.report)
+    check_request(db, fee)
+    fee.version += 1
+    db.flush()
+    return append_event(db, user, fee, before, {'action': 'proxy'}, fee_summary(fee, work, name), payload)
 
 
 @router.post('/backfill', status_code=201, dependencies=[Depends(check_write)])

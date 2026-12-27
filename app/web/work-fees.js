@@ -3,7 +3,7 @@
 const feeStatuses={returned:'退回补充',cancelled:'已作废',mixed:'已结清（抵扣加付款）',free:'无需支付',assigned:'待申报',review:'待核对',payable:'待付',deducted:'已扣',paid:'已付'};
 const feeKinds={installation:'安装',repair:'维修'};
 const feeEvents={request_deduction:'申报自扣',confirm_deduction:'确认自扣',reject_deduction:'退回自扣',report:'提交申报',approve:'确认应付',deducted:'登记已扣',paid:'登记已付',
-  return:'退回补充',cancel:'作废申报',reopen:'撤销最近一笔',correct_amount:'更正应付金额',backfill:'补录旧单'};
+  return:'退回补充',cancel:'作废申报',reopen:'撤销最近一笔',correct_amount:'更正应付金额',proxy:'老板代记',backfill:'补录旧单'};
 const feePath='/work-fees';
 const feeMoney=cents=>cents==null?'—':`¥${(cents/100).toFixed(2)}`;
 const feeDetailLink=id=>'#work-fee?id='+encodeURIComponent(id);
@@ -273,6 +273,7 @@ function bindFeeWrite(form,path,method,identifier,body,onSaved){
         data[identifier]=requestId;
       }
       const result=await FormState.freezeWhile(form,()=>api(path,method,data));
+      if(typeof window!=='undefined')window.StoreLAN?.onSaved(form);
       if(form.isConnected&&route===location.hash)await onSaved(result);
     }catch(error){
       if(!form.isConnected||route!==location.hash)return;
@@ -355,8 +356,21 @@ async function workFeesPage(){
       </details></div>`:''}
     <div id="fee-results" class="section-note" aria-live="polite"></div>
   </section>
+  ${manager&&historyWorkers.length?`<section class="panel"><details><summary>代师傅记工费</summary>
+    <p class="muted">仅登记无工单的工作。已有派工请在对应工费详情代记，提交后统一核对。</p>
+    <form id="fee-proxy" class="fields">${feeSelect('师傅','worker_id',historyWorkers.map(x=>[x.id,x.name]),'选择师傅')}
+    ${notebookFields()}${check('已核对师傅、工作内容和工费。')}<button class="primary">确认代记</button></form></details></section>`:''}
   ${manager&&workers.length?feeBackfillFields(entries):''}
 `,'',true);
+  const proxyForm=$('#fee-proxy');
+  if(proxyForm){
+    bindFeeItems(proxyForm);
+    bindDeduction(proxyForm);
+    bindFeeWrite(proxyForm,feePath+'/proxy','POST','operation_id',()=>{
+      if(!proxyForm.elements.worker_id.value)throw new Error('请选择师傅。');
+      return {worker_id:proxyForm.elements.worker_id.value,confirmed:proxyForm.elements.confirmed.checked,report:reportPayload(proxyForm)};
+    },saved=>{location.hash='work-fee?id='+saved.id;});
+  }
   const query=$('#fee-query'), results=$('#fee-results');
   const view=query.closest('#main')?.viewState;
   async function load(criteria,offset=0){
@@ -720,8 +734,10 @@ async function technicianAccountsPage(){
   };
   document.querySelectorAll('[data-technician-id]').forEach(form=>{
     const item=items.find(row=>row.id===form.dataset.technicianId);
-    form.onsubmit=event=>{
+    window.StoreLAN?.reset(form,item);
+    form.onsubmit=async event=>{
       event.preventDefault();
+      if(item.enabled&&window.StoreLAN&&!await window.StoreLAN.handover(form,item))return;
       save(form,'/accounts/'+encodeURIComponent(item.id),'PATCH',
         {enabled:!item.enabled,confirmed:form.elements.confirmed.checked},item.enabled?'师傅账号已停用。':'师傅账号已启用。');
     };
@@ -735,7 +751,8 @@ async function workFeePage(params){
   const [row,workers]=await Promise.all([api(feePath+'/'+encodeURIComponent(id)),
     manager?api(feePath+'/workers'):null]);
   if(route!==location.hash)return;
-  const editable=!row.claim?.blocked&&worker&&row.worker_id===state.user.id&&['assigned','review','returned'].includes(row.state);
+  const proxy=manager&&!row.claim?.blocked&&row.state==='assigned';
+  const editable=proxy||!row.claim?.blocked&&worker&&row.worker_id===state.user.id&&['assigned','review','returned'].includes(row.state);
   const pending=row.report?.pending_deduction;
   const source=row.collections?.find(c=>c.id===pending?.collection_id);
   const manual=row.work.kind==='manual';
@@ -784,8 +801,8 @@ async function workFeePage(params){
     </div></div>
     ${row.work.service_record_id?`<details class="fee-archive"><summary>服务档案编号</summary><code>${esc(row.work.service_record_id)}</code></details>`:''}
   </section>
-  ${editable?`<section class="panel"><h2>${row.claim?'申报本单工费':'填报实际工作'}</h2><form id="fee-report-edit" class="fields">
-    ${notebookFields(row.report,manual?null:row)}<button class="primary" type="submit">提交申报</button>
+  ${editable?`<section class="panel"><h2>${proxy?'代师傅记工费':row.claim?'申报本单工费':'填报实际工作'}</h2><form id="fee-report-edit" class="fields">
+    ${notebookFields(row.report,manual?null:row)}<button class="primary" type="submit">${proxy?'确认代记':'提交申报'}</button>
     </form></section>`:''}
   ${worker&&row.state==='payable'&&!pending?`<section class="panel"><details><summary>补记自行扣取</summary>
     <form class="fields" id="fee-taken">${deductionFields(null,true)}
@@ -803,7 +820,9 @@ async function workFeePage(params){
   if(report){
     bindFeeItems(report);
     bindDeduction(report,pending);
-    bindFeeWrite(report,feePath+'/'+encodeURIComponent(id)+'/report','PUT','operation_id',
+    if(proxy)bindFeeWrite(report,feePath+'/proxy','POST','operation_id',
+      ()=>({version:row.version,worker_id:row.worker_id,fee_id:id,confirmed:report.elements.confirmed.checked,report:reportPayload(report)}),()=>render());
+    else bindFeeWrite(report,feePath+'/'+encodeURIComponent(id)+'/report','PUT','operation_id',
       ()=>({version:row.version,report:reportPayload(report)}),()=>render());
   }
   const taken=$('#fee-taken');

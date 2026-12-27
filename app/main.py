@@ -1,4 +1,7 @@
 import asyncio
+import time
+from app.auth import devices
+from app import lan
 from contextlib import asynccontextmanager, suppress
 from sqlalchemy.exc import SQLAlchemyError
 from fastapi import FastAPI, Request
@@ -49,10 +52,12 @@ async def inventory_monitor(app):
                 app.state.stock_alerts = None
             await asyncio.sleep(300)
 
+    await asyncio.to_thread(app.state.lan.start)
     task = asyncio.create_task(monitor())
     try:
         yield
     finally:
+        await asyncio.to_thread(app.state.lan.stop)
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
@@ -66,7 +71,24 @@ def create_app(settings: Settings | None = None):
 
     @app.middleware('http')
     async def private_responses(request: Request, call_next):
-        response = await call_next(request)
+        if (not request.scope.get('store_lan') and request.url.path == '/api/devices/profiles'
+                and request.headers.get('host') not in (app.state.settings.origin.split('://')[1], 'testserver')):
+            return JSONResponse({'detail': 'Invalid host'}, status_code=403)
+        writing = (request.method not in ('GET', 'HEAD', 'OPTIONS')
+                   and request.url.path not in ('/api/auth/login', '/api/auth/logout',
+                                                '/api/connections/maintenance'))
+        listener = app.state.lan
+        if writing:
+            with listener.guard:
+                if app.state.maintenance and time.time() >= app.state.maintenance:
+                    return JSONResponse({'detail': 'Maintenance'}, status_code=503)
+                listener.active_writes += 1
+        try:
+            response = await call_next(request)
+        finally:
+            if writing:
+                with listener.guard:
+                    listener.active_writes -= 1
         response.headers['Cache-Control'] = 'no-store'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         return response
@@ -78,6 +100,10 @@ def create_app(settings: Settings | None = None):
             {'loc': list(item['loc']), 'type': item['type'], 'msg': 'Invalid input'}
             for item in error.errors()]})
 
+    app.state.maintenance = None
+    app.state.lan = lan.Listener(app)
+    app.include_router(devices.router)
+    app.include_router(lan.router)
     app.include_router(router)
     app.include_router(version_router)
     app.include_router(business_report_router)

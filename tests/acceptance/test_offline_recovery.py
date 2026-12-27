@@ -146,6 +146,14 @@ def test_migration_backup_restore_preserves_business_facts_and_receipts(recovery
     m.restore(target, backup)
     m.migrate(target)
     assert fingerprint(target) == before
+    m.reset_restored_sessions(target)
+    engine = create_engine(target['database_url'])
+    try:
+        with engine.connect() as db:
+            assert not db.scalar(text('SELECT count(*) FROM auth_sessions WHERE revoked_at IS NULL'))
+            assert not db.scalar(text("SELECT count(*) FROM lan_devices WHERE state != 'revoked'"))
+    finally:
+        engine.dispose()
     source_originals = {p.name: p.read_bytes() for p in Path(source['source_files_dir']).glob('*.original')}
     assert source_originals and {p.name: p.read_bytes() for p in Path(target['source_files_dir']).glob('*')} == source_originals
     restored = create_app(Settings(**target))

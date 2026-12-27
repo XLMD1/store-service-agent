@@ -291,7 +291,7 @@ async function salesPage(params){
       const hasGift=!net||lines.some(l=>Math.round(l.price*l.qty/1000)===0);
       const dialog=billDialog(title,`<b>${esc(form.elements.customer.selectedOptions[0].textContent)}</b>${summary}<small>本单优惠 ${feeMoney(feeCents(form.elements.discount.value))}</small>${checkoutFields(mode==='reserve')}`,
         '/sales',()=>({...payment(),customer_id:customer,mode,lines,discount:feeCents(form.elements.discount.value),note:form.elements.note.value}),
-        result=>{location.replace(`#sales?customer=${customer}&order=${result.id}`);});
+        result=>{if(typeof window!=='undefined')window.StoreLAN?.onSaved(form);location.replace(`#sales?customer=${customer}&order=${result.id}`);});
       const payment=bindCheckout(dialog,customer,()=>net,hasGift,mode==='reserve');
       dialog.querySelector('[type=submit]').textContent=mode==='direct'?'确认出库并记账':title;
     }catch(error){notify(error.message);}

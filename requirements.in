@@ -9,3 +9,6 @@ langgraph>=1,<2
 langgraph-checkpoint-postgres>=3,<4
 pillow>=13,<14
 xlsxwriter>=3.2,<4
+
+cryptography>=46,<52
+segno>=1.6,<2
