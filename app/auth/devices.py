@@ -123,9 +123,11 @@ def devices(request: Request, actor=Depends(current_user), db=db_scope):
         raise HTTPException(403)
     rows = db.execute(select(Device, User.username, UserRole.role).join(User, User.id == Device.user_id)
                       .join(UserRole, UserRole.user_id == User.id).where(
-                          Device.state.in_(['pending', 'active'])).order_by(Device.created.desc()))
+                          Device.state.in_(['pending', 'approved', 'active'])).order_by(Device.created.desc()))
+    # Show approved phones under 已授权 even before the phone finishes login.
     return {'items': [dict(id=d.id, user_id=d.user_id, username=name, label=d.label,
-                           state=d.state, created=d.created, owner=role == 'owner')
+                           state='active' if d.state == 'approved' else d.state,
+                           created=d.created, owner=role == 'owner')
                       for d, name, role in rows if d.state == 'active' or d.created + WINDOW > now()]}
 
 
@@ -145,7 +147,7 @@ def reauth(request, db, actor, password):
 @router.post('/{device_id}/decision', dependencies=[write])
 def decision(device_id: UUID, data: Approval, request: Request, actor=Depends(account_manager), db=db_scope):
     d = db.get(Device, str(device_id), with_for_update=True)
-    if not d or not data.confirmed or d.state not in ('pending', 'active'):
+    if not d or not data.confirmed or d.state not in ('pending', 'approved', 'active'):
         raise HTTPException(409)
     user = db.get(User, d.user_id)
     owner = 'owner' in identity(db, user)['roles']
@@ -179,6 +181,8 @@ class Reset(StrictModel):
 
 @router.post('/reset/{uid}', dependencies=[write])
 def reset(uid: UUID, data: Reset, request: Request, actor=Depends(account_manager), db=db_scope):
+    if not data.password.get_secret_value().strip():
+        raise HTTPException(422, 'Password cannot be blank')
     user = db.get(User, str(uid), with_for_update=True)
     if not user or not data.confirmed or identity(db, user)['roles'] != ['technician']:
         raise HTTPException(403)

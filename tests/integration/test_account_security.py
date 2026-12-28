@@ -20,6 +20,28 @@ def submit(client, path, **body):
     return client.post(path, headers=csrf(client), json=body)
 
 
+def test_promotion_requires_fresh_login(application):
+    with TestClient(application) as owner, TestClient(application) as worker:
+        login(owner)
+        uid = technician(owner, worker, 'demo-promoted')
+        assert owner.patch('/api/accounts/'+uid, headers=csrf(owner),
+                           json=dict(roles=['owner'], confirmed=True)).is_success
+        assert worker.get('/api/auth/me').status_code == 401
+        login(worker, dict(username='demo-promoted', password='Sample-Stock-Password-123'))
+        assert worker.get('/api/auth/me').json()['roles'] == ['owner']
+
+
+def test_worker_password_rejects_blank_on_create_and_reset(application):
+    with TestClient(application) as owner, TestClient(application) as worker:
+        login(owner)
+        uid = technician(owner, worker, 'demo-reset')
+        assert submit(owner, '/api/devices/reset/'+uid, password=' '*12,
+                      owner_password=OWNER['password'], revoke_devices=True, confirmed=True).status_code == 422
+        assert worker.get('/api/auth/me').is_success
+        assert submit(owner, '/api/accounts', username='demo-new', password=' '*12,
+                      roles=['technician'], confirmed=True).status_code == 422
+
+
 @pytest.mark.parametrize('worker', [False, True])
 def test_change_password(application, worker):
     with TestClient(application) as owner, TestClient(application) as first, TestClient(application) as second:

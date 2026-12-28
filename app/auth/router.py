@@ -181,7 +181,8 @@ def update_account(user_id: UUID, payload: AccountUpdate, actor=Depends(account_
         User.enabled.is_(True), UserRole.role == 'owner')))
     if owners == [user.id] and (not enabled or 'owner' not in roles):
         raise HTTPException(409, 'Cannot remove the last enabled owner')
-    if user.enabled and not enabled and 'technician' in previous['roles'] and open_jobs(db, user.id):
+    if (user.enabled and 'technician' in previous['roles']
+            and (not enabled or 'technician' not in roles) and open_jobs(db, user.id)):
         raise HTTPException(409, 'Reassign open tickets first')
     user.enabled = enabled
     db.execute(delete(UserRole).where(UserRole.user_id == user.id))
@@ -198,7 +199,8 @@ def update_account(user_id: UUID, payload: AccountUpdate, actor=Depends(account_
         from app.auth.devices import revoke_all
         revoke_all(db, user.id)
         user.recovery_hash = None
-    if not enabled:
+    # A shared computer must not inherit new owner access from an old login.
+    if not enabled or ('owner' in roles and 'owner' not in previous['roles']):
         for row in db.scalars(select(AuthSession).where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))):
             row.revoked_at = now()
     db.flush()

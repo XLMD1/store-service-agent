@@ -37,6 +37,16 @@ def test_pairing_and_revoke(application):
         assert owner.post(path, headers=csrf(owner), json=data).is_success
         assert phone.get('/api/auth/me').status_code == 401
 
+        # A phone may go offline between approval and its next poll.
+        code = send('auth/login', OWNER).json()['pairing']
+        item = owner.get('/api/devices').json()['items'][0]
+        path = '/api/devices/'+item['id']+'/decision'
+        assert owner.post(path, headers=csrf(owner), json={**data, 'code': code}).is_success
+        assert owner.get('/api/devices').json()['items'][0]['id'] == item['id']
+        assert owner.post(path, headers=csrf(owner), json=data).is_success
+        assert send('devices/finish', {}).status_code == 410
+        assert phone.get('/api/auth/me').status_code == 401
+
 
 def test_maintenance_and_proxy(application):
     with TestClient(application) as owner, TestClient(application) as worker:
@@ -114,6 +124,8 @@ def test_handover_then_proxy_on_existing_fee(application):
         schedule(first, 1)
         assert owner.get(account+'/handover').json()['items'][0]['id'] == ticket
         assert disable().status_code == 409
+        assert owner.patch(account, headers=csrf(owner),
+                           json=dict(roles=['owner'], confirmed=True)).status_code == 409
         schedule(second, 2)
         assert disable().is_success
         fee_id = b.get('/api/tickets/'+ticket).json()['fees'][0]['id']

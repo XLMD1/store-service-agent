@@ -17,7 +17,7 @@ from zipfile import ZipFile
 from fastapi.testclient import TestClient
 import psycopg
 import pytest
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.engine import make_url
 
 from app.config import Settings
@@ -125,6 +125,40 @@ def seed_sample(app):
         return params, task, committed, receipt, path, fee, manual
 
 
+def test_v2_upgrade_preserves_existing_owner_and_desktop_session(recovery_databases):
+    from alembic import command
+    from alembic.config import Config
+    from app.auth.service import digest, hash_password
+
+    m, source, _ = recovery_databases
+    config = Config('alembic.ini')
+    config.attributes['database_url'] = source['database_url']
+    command.upgrade(config, '0031_customer_archive')
+    uid, token = str(uuid4()), secrets.token_hex(32)
+    engine = create_engine(source['database_url'])
+    try:
+        with engine.begin() as db:
+            db.execute(text("INSERT INTO users (id, username, password_hash, enabled) VALUES (:id, :name, :pw, true)"),
+                       dict(id=uid, name=OWNER['username'], pw=hash_password(OWNER['password'])))
+            db.execute(text("INSERT INTO user_roles (user_id, role) VALUES (:id, 'owner')"), dict(id=uid))
+            db.execute(text("INSERT INTO auth_sessions (id, user_id, token_hash, csrf_hash, expires_at) "
+                            "VALUES (:id, :uid, :token, :csrf, now() + interval '1 hour')"),
+                       dict(id=str(uuid4()), uid=uid, token=digest(token), csrf=secrets.token_hex(32)))
+    finally:
+        engine.dispose()
+    m.migrate(source)
+    app = create_app(Settings(**source))
+    try:
+        with TestClient(app) as client:
+            client.cookies.set('store_session', token)
+            assert client.get('/api/auth/me').json()['id'] == uid
+            assert client.get('/api/devices/personal').json()['days'] == 7
+            client.cookies.clear()
+            assert login(client).json()['id'] == uid
+    finally:
+        app.state.engine.dispose()
+
+
 def test_migration_backup_restore_preserves_business_facts_and_receipts(recovery_databases):
     m, source, target = recovery_databases
     m.migrate(source)
@@ -133,8 +167,20 @@ def test_migration_backup_restore_preserves_business_facts_and_receipts(recovery
     app = create_app(settings)
     try:
         params, task, committed, receipt, path, fee, manual = seed_sample(app)
+        # Exercise recovery with a paired phone and existing account secrets.
+        with app.state.sessions.begin() as db:
+            from app.auth.models import Device, User
+            from app.auth.service import now
+            owner = db.scalars(select(User).filter_by(username=OWNER['username'])).one()
+            owner.draft_key = secrets.token_hex(32)
+            owner.recovery_hash = secrets.token_hex(32)
+            db.add(Device(user_id=owner.id, token_hash=secrets.token_hex(32),
+                          state='active', label='sample phone', created=now()))
     finally:
         app.state.engine.dispose()
+    connections = Path(source['source_files_dir']) / '.connections'
+    connections.mkdir(exist_ok=True)
+    (connections / 'server.key').write_bytes(b'sample-only')
     before = fingerprint(source)
     m.migrate(source)  # 1.0.1 and 1.0.2 have the same migration head; no artificial DDL upgrade claim.
     assert fingerprint(source) == before
@@ -142,6 +188,7 @@ def test_migration_backup_restore_preserves_business_facts_and_receipts(recovery
     m.create_backup(source, backup)
     with ZipFile(backup) as archive_file:
         assert archive_file.testzip() is None
+        assert not any('server.key' in name for name in archive_file.namelist())
         assert 'store.json' not in archive_file.namelist() and 'cluster.json' not in archive_file.namelist()
     m.restore(target, backup)
     m.migrate(target)
@@ -151,7 +198,8 @@ def test_migration_backup_restore_preserves_business_facts_and_receipts(recovery
     try:
         with engine.connect() as db:
             assert not db.scalar(text('SELECT count(*) FROM auth_sessions WHERE revoked_at IS NULL'))
-            assert not db.scalar(text("SELECT count(*) FROM lan_devices WHERE state != 'revoked'"))
+            assert db.execute(text("SELECT state FROM lan_devices")).scalars().all() == ['revoked']
+            assert not db.scalar(text("SELECT count(*) FROM users WHERE draft_key IS NOT NULL OR recovery_hash IS NOT NULL"))
     finally:
         engine.dispose()
     source_originals = {p.name: p.read_bytes() for p in Path(source['source_files_dir']).glob('*.original')}

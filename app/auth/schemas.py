@@ -20,6 +20,13 @@ class AccountCreate(Login):
     roles: list[Role] = Field(min_length=1, max_length=1)
     confirmed: Literal[True]
 
+    @field_validator('password')
+    @classmethod
+    def nonblank_password(cls, value):
+        if not value.get_secret_value().strip():
+            raise ValueError('Password cannot be blank')
+        return value
+
     @field_validator('confirmed', mode='before')
     @classmethod
     def explicit_confirmation(cls, value):
