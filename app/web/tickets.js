@@ -24,6 +24,7 @@ function ticketWrite(form,path,read,after){
     if(last!==value){last=value;key=crypto.randomUUID();}
     try{
       const receipt=await FormState.freezeWhile(form,()=>api(path,'POST',{...data,confirmed:true,request_id:key}));
+      if(typeof window!=='undefined')window.StoreLAN?.onSaved(form);
       if(form.isConnected)after(receipt);
     }catch(error){notify(error.message);}
   };

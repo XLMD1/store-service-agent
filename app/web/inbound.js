@@ -114,7 +114,7 @@ async function inboundPage(params){
         const unit_cents=feeCents(form.elements.unit_price.value.trim());
         if(supplier||unit_cents!==null)body.parameters.purchase={supplier,unit_cents};
       }
-      const saved=await FormState.freezeWhile(form,()=>current?api('/drafts/'+current.id,'PATCH',{...body,expected_version:current.version}):api('/drafts','POST',{...body,kind:'inventory_inbound'}));if(!form.isConnected)return;current=saved;delete form.dataset.edited;history.replaceState(history.state,'','#inbound?draft='+current.id);dirty=false;await show();}
+      const saved=await FormState.freezeWhile(form,()=>current?api('/drafts/'+current.id,'PATCH',{...body,expected_version:current.version}):api('/drafts','POST',{...body,kind:'inventory_inbound'}));if(!form.isConnected)return;current=saved;if(typeof window!=='undefined')window.StoreLAN?.onSaved(form);delete form.dataset.edited;history.replaceState(history.state,'','#inbound?draft='+current.id);dirty=false;await show();}
     catch(error){
       if(!form.isConnected)return;
       if(!error.needsOpening||!canOpen()||!view)return notify(error.message);

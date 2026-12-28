@@ -124,6 +124,18 @@ def restore(config, source):
             shutil.copyfile(path, Path(config["source_files_dir"]) / path.name)
 
 
+def reset_restored_sessions(config):
+    from sqlalchemy import create_engine, text
+    engine = create_engine(config["database_url"])
+    try:
+        with engine.begin() as db:
+            db.execute(text("UPDATE auth_sessions SET revoked_at = now() WHERE revoked_at IS NULL"))
+            db.execute(text("UPDATE lan_devices SET state = 'revoked', code_hash = NULL"))
+            db.execute(text("UPDATE users SET draft_key = NULL, recovery_hash = NULL"))
+    finally:
+        engine.dispose()
+
+
 def prepare_data_directory():
     # Windows initdb runs with a restricted token; grant the installer's SID
     # directly so its children can access new files without the Admins group.
@@ -257,7 +269,8 @@ def install():
     stop_web()
     if existing:
         try:
-            create_backup(config, DATA / ("upgrade-" + uuid4().hex + ".zip"))
+            upgrade_backup = DATA / ("upgrade-" + uuid4().hex + ".zip")
+            create_backup(config, upgrade_backup)
         except Exception:
             if had_web:
                 verified_start()
@@ -265,6 +278,8 @@ def install():
     if source:
         restore(config, source)
     migrate(config)
+    if source:
+        reset_restored_sessions(config)
     if not existing and not source:
         owner_setup(config, username, password, manual)
     if not CONFIG.exists():
@@ -288,10 +303,44 @@ def install():
     os.environ.update(STORE_MENU=str(menu / "导出门店备份.lnk"), STORE_MAINT=str(ROOT / "Maintenance.exe"))
     powershell("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:STORE_MENU); "
                "$s.TargetPath=$env:STORE_MAINT; $s.Arguments='backup'; $s.Save()")
+    os.environ["STORE_MENU"] = str(menu / "恢复老板密码.lnk")
+    powershell("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:STORE_MENU); "
+               "$s.TargetPath=$env:STORE_MAINT; $s.Arguments='recover'; $s.Save()")
     powershell("if (-not ([Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]"
                "::AvailableRecognizerLanguages | Where-Object LanguageTag -like 'zh*')) "
                "{ Write-Output '本机缺少中文 OCR。可保存新原件，装好中文 OCR 后再识别。' }")
+    if existing and upgrade_backup.is_file():
+        for old in DATA.glob("upgrade-*.zip"):
+            if old != upgrade_backup and re.fullmatch(r"upgrade-[0-9a-f]{32}\.zip", old.name):
+                old.unlink(missing_ok=True)
     print("安装完成，可双击桌面的门店助手。")
+
+
+def recover_password(settings=None):
+    import ctypes
+    if not ctypes.windll.shell32.IsUserAnAdmin():
+        raise PermissionError("需要管理员权限")
+    from sqlalchemy.engine import make_url
+    from app.auth.devices import recover_owner
+    from app.config import Settings
+    from app.db import create_database
+    settings = settings or Settings(**store_config())
+    if make_url(settings.database_url).host != "127.0.0.1":
+        raise ValueError("只能恢复本机门店账号。")
+    username = input("老板账号：").strip()
+    code = getpass("一次性恢复码：")
+    password = getpass("新密码（12 至 256 个字符）：")
+    if password != getpass("再次输入新密码："):
+        raise ValueError("两次输入的密码不同。")
+    if input("将退出该账号全部登录并解除手机授权，输入 1 确认：").strip() != "1":
+        return
+    engine, sessions = create_database(settings)
+    try:
+        with sessions.begin() as db:
+            recover_owner(db, username, code, password)
+    finally:
+        engine.dispose()
+    print("密码已重置。请重新登录，在账号安全中生成新恢复码。")
 
 
 def export_backup():
@@ -317,6 +366,9 @@ def export_backup():
     stop_web()
     try:
         create_backup(config, path)
+        (Path(config["source_files_dir"]).parent / "backup-status.json").write_text(json.dumps({
+            "date": datetime.now().astimezone().isoformat(), "size": path.stat().st_size
+        }), encoding="utf8")
     finally:
         verified_start()
     print("备份已保存", path)
@@ -331,6 +383,7 @@ def uninstall():
             run(SC, "delete", service)
     (Path(os.environ["PUBLIC"]) / "Desktop/门店助手.url").unlink(missing_ok=True)
     (Path(os.environ["ProgramData"]) / "Microsoft/Windows/Start Menu/Programs/门店助手/导出门店备份.lnk").unlink(missing_ok=True)
+    (Path(os.environ["ProgramData"]) / "Microsoft/Windows/Start Menu/Programs/门店助手/恢复老板密码.lnk").unlink(missing_ok=True)
     winreg.DeleteKey(winreg.HKEY_LOCAL_MACHINE, UNINSTALL)
     print("已保留门店数据。")
     # Maintenance.exe removes the verified releases directory after Python exits.
@@ -340,7 +393,7 @@ def uninstall():
 if __name__ == "__main__":
     os.chdir(RELEASE)
     try:
-        sys.exit({"install": install, "backup": export_backup, "uninstall": uninstall}[sys.argv[1]]() or 0)
+        sys.exit({"install": install, "backup": export_backup, "recover": recover_password, "uninstall": uninstall}[sys.argv[1]]() or 0)
     except Exception as error:
         print("操作未完成。", type(error).__name__)
         if isinstance(error, (ValueError, RuntimeError)) and type(error).__module__ == "builtins":

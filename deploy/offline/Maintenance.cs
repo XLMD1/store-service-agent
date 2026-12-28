@@ -5,7 +5,7 @@ using System.Threading;
 
 class Maintenance {
     static int Main(string[] args) {
-        if (args.Length != 1 || (args[0] != "backup" && args[0] != "uninstall")) return 1;
+        if (args.Length != 1 || (args[0] != "backup" && args[0] != "recover" && args[0] != "uninstall")) return 1;
         using (var mutex = new Mutex(false, @"Global\StoreAssistantSetup")) {
             if (!mutex.WaitOne(0)) return 1;
             try {

@@ -28,8 +28,17 @@ def session_row(request, db):
     token = request.cookies.get(COOKIE, '')
     if not token or len(token) > 256:
         return None
-    return db.scalar(select(AuthSession).where(AuthSession.token_hash == digest(token),
+    row = db.scalar(select(AuthSession).where(AuthSession.token_hash == digest(token),
                      AuthSession.revoked_at.is_(None), AuthSession.expires_at > now()))
+    if row and row.user_id:
+        if bool(row.device_id) != bool(request.scope.get('store_lan')):
+            return None
+        if row.device_id:
+            from app.auth.devices import device_for
+            device = device_for(request, db)
+            if not device or device.state != 'active' or device.id != row.device_id or device.user_id != row.user_id:
+                return None
+    return row
 
 
 def current_user(request: Request, db=Depends(database, scope='function')):
@@ -41,9 +50,12 @@ def current_user(request: Request, db=Depends(database, scope='function')):
 
 
 def check_write(request: Request, db=Depends(database, scope='function')):
-    if request.headers.get('origin') != request.app.state.settings.origin:
+    if request.headers.get('origin') != (request.scope.get('store_lan') or request.app.state.settings.origin):
         raise HTTPException(403, 'Origin rejected')
     session = session_row(request, db)
+    expected = request.headers.get('x-store-user')
+    if expected and (not session or expected != session.user_id):
+        raise HTTPException(409, 'Account changed')
     csrf = request.headers.get('x-csrf-token', '')
     if not session or not csrf or len(csrf) > 256 or not hmac.compare_digest(session.csrf_hash, digest(csrf)):
         raise HTTPException(403, 'CSRF rejected')
@@ -58,15 +70,21 @@ def account_manager(user=Depends(current_user), db=Depends(database, scope='func
     return user
 
 
-def issue_session(request, response, db, *, user_id=None):
+def issue_session(request, response, db, *, user_id=None, device_id=None):
     token = secrets.token_urlsafe(32)
     csrf = csrf_for_session(token)
     lifetime = 8 * 60 * 60 if user_id else 15 * 60
-    row = AuthSession(token_hash=digest(token), csrf_hash=digest(csrf), user_id=user_id,
+    persistent = True
+    if device_id:
+        user = db.get(User, user_id)
+        days = user.remember_days if 'owner' in identity(db, user)['roles'] else 30
+        persistent = days > 0
+        lifetime = days * 86400 if days else lifetime
+    row = AuthSession(device_id=device_id, token_hash=digest(token), csrf_hash=digest(csrf), user_id=user_id,
                       expires_at=now() + timedelta(seconds=lifetime))
     db.add(row)
-    response.set_cookie(COOKIE, token, max_age=lifetime, httponly=True,
-                        secure=request.app.state.settings.cookie_secure, samesite='strict', path='/')
+    response.set_cookie(COOKIE, token, max_age=lifetime if persistent else None, httponly=True,
+                        secure=bool(request.scope.get("store_lan")) or request.app.state.settings.cookie_secure, samesite='strict', path='/')
     return csrf
 
 
@@ -84,6 +102,7 @@ def csrf_token(request: Request, response: Response, db=Depends(database, scope=
 @router.post('/auth/login')
 def login(payload: Login, request: Request, response: Response,
           session=Depends(check_write), db=Depends(database, scope='function')):
+    lock_accounts(db)
     budget = login_budget(db, payload.username, request.client.host if request.client else 'unknown')
     if budget is None:
         return JSONResponse(status_code=429, content={'detail': 'Too many login attempts'},
@@ -95,6 +114,9 @@ def login(payload: Login, request: Request, response: Response,
         return JSONResponse(status_code=401, content={'detail': 'Invalid credentials'})
     budget.attempts = 0
     session.revoked_at = now()
+    if request.scope.get('store_lan'):
+        from app.auth.devices import mobile_login
+        return mobile_login(request, response, db, user)
     issue_session(request, response, db, user_id=user.id)
     return identity(db, user)
 
@@ -127,6 +149,22 @@ def add_account(payload: AccountCreate, actor=Depends(account_manager), db=Depen
     return identity(db, user)
 
 
+def open_jobs(db, uid):
+    from app.service_records.models import Ticket, ServiceRecord
+    from app.work_fees.models import WorkerFee, WorkOrder
+    return [dict(id=t.id, address=w.location, description=w.description)
+            for t, w in db.execute(select(Ticket, WorkOrder).join(WorkOrder, WorkOrder.id == Ticket.current_work)
+                .join(WorkerFee, WorkerFee.work_id == WorkOrder.id)
+                .join(ServiceRecord, ServiceRecord.id == Ticket.record_id)
+                .where(WorkerFee.worker_id == uid, WorkerFee.state != 'cancelled',
+                       Ticket.state != 'done', ServiceRecord.voided.is_(False)))]
+
+
+@router.get('/accounts/{user_id}/handover')
+def handover(user_id: UUID, actor=Depends(account_manager), db=Depends(database, scope='function')):
+    return {'items': open_jobs(db, str(user_id))}
+
+
 @router.patch('/accounts/{user_id}', dependencies=[Depends(check_write)])
 def update_account(user_id: UUID, payload: AccountUpdate, actor=Depends(account_manager), db=Depends(database, scope='function')):
     user = db.scalar(select(User).where(User.id == str(user_id)).with_for_update())
@@ -143,6 +181,9 @@ def update_account(user_id: UUID, payload: AccountUpdate, actor=Depends(account_
         User.enabled.is_(True), UserRole.role == 'owner')))
     if owners == [user.id] and (not enabled or 'owner' not in roles):
         raise HTTPException(409, 'Cannot remove the last enabled owner')
+    if (user.enabled and 'technician' in previous['roles']
+            and (not enabled or 'technician' not in roles) and open_jobs(db, user.id)):
+        raise HTTPException(409, 'Reassign open tickets first')
     user.enabled = enabled
     db.execute(delete(UserRole).where(UserRole.user_id == user.id))
     db.add_all(UserRole(user_id=user.id, role=role) for role in roles)
@@ -154,7 +195,12 @@ def update_account(user_id: UUID, payload: AccountUpdate, actor=Depends(account_
     if loses_source_access or loses_confirm:
         revoke_account_grants(db, user.id, include_submitted=loses_source_access)
     # Re-enabling an account must never resurrect its old authenticated sessions.
-    if not enabled:
+    if not enabled or roles != previous["roles"]:
+        from app.auth.devices import revoke_all
+        revoke_all(db, user.id)
+        user.recovery_hash = None
+    # A shared computer must not inherit new owner access from an old login.
+    if not enabled or ('owner' in roles and 'owner' not in previous['roles']):
         for row in db.scalars(select(AuthSession).where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))):
             row.revoked_at = now()
     db.flush()

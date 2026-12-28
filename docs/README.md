@@ -1,6 +1,8 @@
 # 项目文档入口
 
-[业务与数据库检查记录](guides/audit-2026-12-27.md) · [门店外访问方案与回退步骤](guides/store-remote-access.md) · 待门店试点
+[v2.0.0 门店电脑与手机操作指南](guides/lan-v2.md) · 本机开发验证，正式安装待通知
+
+[业务与数据库检查记录](guides/audit-2026-12-27.md) · [门店外访问方案与回退步骤](guides/store-remote-access.md) · 旧版外网方案已搁置
 
 [老板与师傅操作手册](guides/store-workflow-2026-12-14.html) · 下载后在浏览器打开，可按角色筛选、搜索和打印。
 

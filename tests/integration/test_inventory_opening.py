@@ -153,6 +153,7 @@ def test_current_permissions_and_actor_binding_are_enforced(application, opening
             'kind': 'inventory_opening', 'parameters': params}).status_code == 403
         assert client.patch('/api/accounts/' + user['id'], headers=csrf(client), json={
             'roles': ['owner'], 'confirmed': True}).status_code == 200
+        login(worker, {'username': 'demo-stock', 'password': 'Sample-Stock-Password-123'})
         assert confirm(worker, item).status_code == 403
 
 

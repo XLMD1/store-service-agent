@@ -25,6 +25,7 @@ def installation(offline_manage, monkeypatch, tmp_path):
     monkeypatch.setattr(m, 'stop_web', lambda: events.append('stop'))
     monkeypatch.setattr(m, 'create_backup', lambda *a: events.append('backup'))
     monkeypatch.setattr(m, 'migrate', lambda _: events.append('migrate'))
+    monkeypatch.setattr(m, 'reset_restored_sessions', lambda _: events.append('reset_sessions'))
     monkeypatch.setattr(m, 'owner_setup', lambda *a: events.append('owner'))
     monkeypatch.setattr(m, 'restore', lambda *a: events.append('restore'))
     monkeypatch.setattr(m, 'verified_start', lambda: events.append('start'))
@@ -89,6 +90,9 @@ def test_first_install_creates_owner_only_without_a_backup(installation, monkeyp
     assert json.loads(m.CONFIG.read_text()) == config
     assert json.loads((m.DATA / 'deepseek.json').read_text()) == {'disabled': True}
     assert ('restore' in events) == from_backup
+    assert ('reset_sessions' in events) == from_backup
+    if from_backup:
+        assert events.index('migrate') < events.index('reset_sessions') < events.index('start')
     assert ('owner' in events) != from_backup
     assert (m.ROOT / 'active').read_text() == 'new'
     service = next(event[1] for event in events if isinstance(event, tuple))

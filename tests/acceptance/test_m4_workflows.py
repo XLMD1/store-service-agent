@@ -147,6 +147,9 @@ def test_partial_task_reopens_with_current_permissions(application, settings, st
             assert owner.patch(account, headers=csrf(owner), json={
                 'roles': ['owner'], 'confirmed': True,
             }).status_code == 200
+            assert client.get(task_path).status_code == 401
+            client.cookies.clear()
+            login(client, {'username': 'demo-stock', 'password': 'Sample-Stock-Password-123'})
             items = client.get(task_path).json()['items']
             assert [item['state'] for item in items] == ['completed', 'awaiting_confirmation']
             assert items[0]['result'] == receipt
@@ -220,6 +223,10 @@ def test_lost_receipt_and_pending_task_recover_after_server_restart(application,
                 'roles': ['owner'], 'confirmed': True,
             }).status_code == 200
 
+            assert client.get(operation).status_code == 401
+            headers['X-CSRF-Token'] = client.get('/api/auth/csrf').json()['csrf_token']
+            assert client.post('/api/auth/login', headers=headers, json=credentials).is_success
+            headers['X-CSRF-Token'] = client.get('/api/auth/csrf').json()['csrf_token']
             recovered = client.get(operation).json()
             assert recovered['state'] == 'succeeded'
             receipt = recovered['result']
