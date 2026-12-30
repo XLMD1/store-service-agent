@@ -30,6 +30,7 @@ from app.auth.service import now, digest
 
 router = APIRouter(prefix='/api/connections')
 SHARE_SECONDS = 300
+NETWORK_SCAN_SECONDS = 20
 ranges = [ipaddress.ip_network(s) for s in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')]
 
 
@@ -37,7 +38,7 @@ def private(host):
     return any(ipaddress.ip_address(host) in net for net in ranges)
 
 
-def interfaces(profiles=None):
+def interfaces(profiles=None, *, propagate_errors=False):
     if os.name == 'nt':
         # Adapter names are localizable and editable. Use Windows hardware flags and IANA types.
         script = """
@@ -61,13 +62,17 @@ def interfaces(profiles=None):
             output = subprocess.check_output([
                 Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe',
                 '-NoProfile', '-NonInteractive', '-Command', script],
-                creationflags=subprocess.CREATE_NO_WINDOW, timeout=8, stderr=subprocess.DEVNULL)
+                creationflags=subprocess.CREATE_NO_WINDOW, timeout=NETWORK_SCAN_SECONDS, stderr=subprocess.DEVNULL)
             return physical_addresses(output.decode('ascii'), profiles)
         except (OSError, subprocess.SubprocessError, ValueError):
+            if propagate_errors:
+                raise
             return {}
     try:
         return {ip: 'lan' for ip in sorted(socket.gethostbyname_ex(socket.gethostname())[2]) if private(ip)}
     except OSError:
+        if propagate_errors:
+            raise
         return {}
 
 
@@ -247,9 +252,16 @@ class Listener:
 
     def scan_network(self):
         profiles = {}
-        cards = interfaces(profiles)
+        cards = {}
+        error = None
+        try:
+            cards = interfaces(profiles, propagate_errors=True)
+        except subprocess.TimeoutExpired:
+            error = 'timeout'
+        except (OSError, subprocess.SubprocessError, ValueError):
+            error = 'failed'
         with self.scan_lock:
-            self.network_snapshot = (time.monotonic(), cards, profiles)
+            self.network_snapshot = (time.monotonic(), cards, profiles, error)
 
     def preview(self, refresh=False):
         # Never hold the account transaction open while waiting for PowerShell.
@@ -262,7 +274,8 @@ class Listener:
                     self.scan.start()
         if snapshot is None:
             return {**self.status(quick=True), 'checking': True}
-        return self.status(snapshot[1], snapshot[2])
+        _, cards, profiles, error = snapshot
+        return {**self.status(cards, profiles), 'network_error': error}
 
     async def __call__(self, scope, receive, send):
         origin = f'https://{self.ip}:8443'
@@ -433,11 +446,18 @@ def certificate(request: Request, actor=Depends(account_manager)):
 @router.post('', dependencies=[write])
 def configure(data: Control, request: Request, actor=Depends(account_manager), db=db_scope):
     require_local(request)
-    profiles = {}
-    cards = interfaces(profiles) if data.ip else {}
-    if (not data.confirmed or (data.ip and data.ip not in cards)
-            or (data.renew and not data.ip) or (data.revoke_devices and data.ip)):
+    if not data.confirmed or (data.renew and not data.ip) or (data.revoke_devices and data.ip):
         raise HTTPException(422)
+    profiles, cards = {}, {}
+    if data.ip:
+        try:
+            cards = interfaces(profiles, propagate_errors=True)
+        except subprocess.TimeoutExpired:
+            raise HTTPException(408, 'Network detection timed out') from None
+        except (OSError, subprocess.SubprocessError, ValueError):
+            raise HTTPException(502, 'Network detection failed') from None
+        if data.ip not in cards:
+            raise HTTPException(422)
     if error := reauth(request, db, actor, data.password):
         return error
     lan = request.app.state.lan
@@ -462,7 +482,7 @@ def configure(data: Control, request: Request, actor=Depends(account_manager), d
         lan.config.write_text(data.ip, encoding='ascii')
         lan.start(cards)
         with lan.scan_lock:
-            lan.network_snapshot = (time.monotonic(), cards, profiles)
+            lan.network_snapshot = (time.monotonic(), cards, profiles, None)
     return lan.status(cards, profiles)
 
 

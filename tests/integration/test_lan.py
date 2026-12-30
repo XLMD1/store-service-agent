@@ -25,7 +25,7 @@ def test_network_preview_does_not_wait_for_powershell(application, monkeypatch):
     release = Event()
     calls = []
 
-    def detect(profiles):
+    def detect(profiles, *, propagate_errors=False):
         calls.append(True)
         release.wait(5)
         profiles['192.168.1.2'] = 'Public'
@@ -48,10 +48,37 @@ def test_network_preview_does_not_wait_for_powershell(application, monkeypatch):
         assert owner.get(url+'&refresh=true').json()['checking']
         listener.scan.join(2)
         assert len(calls) == 2
-        listener.network_snapshot = (lan.time.monotonic()-31, {}, {})
+        listener.network_snapshot = (lan.time.monotonic()-31, {}, {}, None)
         assert owner.get(url).json()['checking']
         listener.scan.join(2)
         assert len(calls) == 3
+
+
+def test_network_timeout_is_distinct_from_empty_scan_and_can_retry(application, monkeypatch):
+    from subprocess import TimeoutExpired
+    from app import lan
+
+    def timeout(_profiles, *, propagate_errors):
+        assert propagate_errors
+        raise TimeoutExpired('powershell', lan.NETWORK_SCAN_SECONDS)
+
+    monkeypatch.setattr(lan, 'interfaces', timeout)
+    with TestClient(application) as owner:
+        login(owner)
+        url = '/api/connections?preview=true'
+        listener = application.state.lan
+        assert owner.get(url).json()['checking']
+        listener.scan.join(2)
+        result = owner.get(url).json()
+        assert result['network_error']=='timeout' and result['interfaces']==[]
+        assert owner.post('/api/connections', headers=csrf(owner), json={
+            'confirmed':True, 'password':OWNER['password'], 'ip':'192.168.2.23'}).status_code==408
+
+        monkeypatch.setattr(lan, 'interfaces', lambda *_args, **_kwargs: {'192.168.2.23':'ethernet'})
+        assert owner.get(url+'&refresh=true').json()['checking']
+        listener.scan.join(2)
+        result = owner.get(url).json()
+        assert result['network_error'] is None and result['networks']=={'192.168.2.23':'ethernet'}
 
 
 def test_pairing_and_revoke(application):
@@ -216,7 +243,7 @@ def test_https_listener_on_isolated_loopback(application, monkeypatch):
     import httpx
     import ssl
     from app import lan
-    monkeypatch.setattr(lan, 'interfaces', lambda profiles=None: {'127.0.0.1': 'wifi'})
+    monkeypatch.setattr(lan, 'interfaces', lambda profiles=None, **_kwargs: {'127.0.0.1': 'wifi'})
     monkeypatch.setattr(lan, 'private', lambda host: host == '127.0.0.1')
     with TestClient(application) as owner:
         login(owner)
