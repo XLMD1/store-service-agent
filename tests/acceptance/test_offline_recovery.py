@@ -81,6 +81,36 @@ def recovery_databases(offline_manage, monkeypatch):
                   stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=30)
 
 
+def test_database_restart_during_retention_preserves_store(recovery_databases, monkeypatch):
+    from tests.test_offline_install import release
+    m, config, _ = recovery_databases
+    m.migrate(config)
+    m.owner_setup(config, OWNER['username'], OWNER['password'], False)
+    seed_sample(create_app(Settings(**config)))
+    before = fingerprint(config)
+    pg = m.PG
+    old, previous, current = (release(m, n) for n in '123')
+    (m.ROOT / 'active').write_text(previous.name)
+    cluster = m.DATA / 'postgres'
+    command = [f'"{old / "pg/bin/pg_ctl.exe"}" runservice -N StoreAssistantDB -D "{cluster}"']
+
+    def control(action, service):
+        assert service == m.DB_SERVICE
+        args = ['-m', 'fast', 'stop'] if action == 'Stop' else [
+            '-l', m.DATA / 'postgres.log', '-o', f'-h 127.0.0.1 -p {m.PORT}', 'start']
+        subprocess.run([pg / 'pg_ctl.exe', '-D', cluster, '-w', *args], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=30)
+
+    with monkeypatch.context() as service:
+        service.setattr(m, 'RELEASE', current)
+        service.setattr(m, 'PG', current / 'pg/bin')
+        service.setattr(m, 'control', control)
+        service.setattr(m, 'database_command', lambda: command[-1])
+        service.setattr(m, 'run', lambda *args: command.append(args[-1]))
+        assert m.prepare_retention() == previous
+    assert fingerprint(config) == before
+
+
 def fingerprint(config):
     """All table contents, including raw scans/checkpoints; never print personal fields."""
     engine = create_engine(config['database_url'], hide_parameters=True)

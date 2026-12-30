@@ -21,6 +21,7 @@ def installation(offline_manage, monkeypatch, tmp_path):
     monkeypatch.setattr(m.subprocess, 'run', lambda *a, **k: SimpleNamespace(returncode=0))
     monkeypatch.setattr(m, 'prepare_data_directory', lambda: events.append('permissions'))
     monkeypatch.setattr(m, 'setup_cluster', lambda: config)
+    monkeypatch.setattr(m, 'database_command', lambda: None)
     monkeypatch.setattr(m, 'exists', lambda _: True)
     monkeypatch.setattr(m, 'stop_web', lambda: events.append('stop'))
     monkeypatch.setattr(m, 'create_backup', lambda *a: events.append('backup'))
@@ -40,6 +41,72 @@ def installation(offline_manage, monkeypatch, tmp_path):
     return m, config, events
 
 
+def release(m, digit):
+    path = m.ROOT / 'releases' / (digit * 32)
+    for name in ('manage.py', 'Workbench.exe', 'Maintenance.exe', 'pg/bin/pg_ctl.exe', 'python/python.exe'):
+        (path / name).parent.mkdir(parents=True, exist_ok=True)
+        (path / name).write_bytes(b'sample')
+    return path
+
+
+def upgrade_sample(m, monkeypatch):
+    old, previous, current = (release(m, d) for d in '123')
+    (m.ROOT / 'active').write_text(previous.name)
+    monkeypatch.setattr(m, 'RELEASE', current)
+    monkeypatch.setattr(m, 'PG', current / 'pg/bin')
+    backup = m.create_backup
+
+    def create(config, dest):
+        backup(config, dest)
+        dest.write_bytes(b'new')
+
+    monkeypatch.setattr(m, 'create_backup', create)
+    monkeypatch.setattr(m, 'database_command', lambda: f'"{current / "pg/bin/pg_ctl.exe"}" runservice -N StoreAssistantDB')
+    (m.DATA / ('upgrade-' + 'a' * 32 + '.zip')).write_bytes(b'old')
+    return old, previous, current
+
+
+def test_multiple_upgrades_keep_last_active_and_latest_backup(installation, monkeypatch):
+    m, _, _ = installation
+    old, previous, current = upgrade_sample(m, monkeypatch)
+    extra = release(m, '4')
+    manual = m.DATA / '门店备份-20261230-111111.zip'
+    protected = [manual, extra / 'backup.zip', m.DATA / 'upgrade-custom.zip', m.DATA / 'postgres/PG_VERSION',
+                 m.ROOT / 'releases' / ('5' * 32) / 'other.txt']
+    for p in protected:
+        p.parent.mkdir(exist_ok=True)
+        p.write_bytes(b'keep')
+    m.install()
+    assert not old.exists() and previous.exists() and current.exists()
+    assert [p.read_bytes() for p in m.DATA.glob('upgrade-*.zip') if p not in protected] == [b'new']
+    latest = release(m, '6')
+    monkeypatch.setattr(m, 'RELEASE', latest)
+    m.install()
+    assert not previous.exists() and current.exists() and latest.exists()
+    assert all(p.read_bytes() == b'keep' for p in protected)
+    assert len(list(m.DATA.glob('upgrade-*.zip'))) == 2
+
+
+@pytest.mark.parametrize('failure', ['start', 'migration', 'unknown_active', 'unknown_db'])
+def test_no_release_cleanup_without_verified_upgrade(installation, monkeypatch, failure):
+    m, _, _ = installation
+    old, previous, current = upgrade_sample(m, monkeypatch)
+    if failure in ('start', 'migration'):
+        def fail(*args):
+            raise RuntimeError('failed upgrade')
+        monkeypatch.setattr(m, 'verified_start' if failure == 'start' else 'migrate', fail)
+        with pytest.raises(RuntimeError):
+            m.install()
+        assert len(list(m.DATA.glob('upgrade-*.zip'))) == 2
+    else:
+        if failure == 'unknown_active':
+            (m.ROOT / 'active').write_text('../data')
+        else:
+            monkeypatch.setattr(m, 'database_command', lambda: None)
+        m.install()
+    assert all(p.exists() for p in (old, previous, current))
+
+
 def test_upgrade_preserves_configuration_and_activates_after_backup_and_start(installation):
     m, _, events = installation
     before = m.CONFIG.read_bytes()
@@ -51,6 +118,59 @@ def test_upgrade_preserves_configuration_and_activates_after_backup_and_start(in
     service = next(event[1] for event in events if isinstance(event, tuple))
     assert service[1:3] == ('config', m.WEB)
     assert service[-6:] == ('obj=', r'NT AUTHORITY\LocalService', 'start=', 'auto', 'depend=', m.DB_SERVICE)
+
+
+@pytest.mark.parametrize('fail', [False, True])
+def test_repoint_first_install_database_before_removing_it(installation, monkeypatch, fail):
+    m, _, events = installation
+    old, previous, current = upgrade_sample(m, monkeypatch)
+    cluster = m.DATA / 'postgres'
+    cluster.mkdir()
+    (cluster / 'PG_VERSION').write_text('18')
+    (m.DATA / 'cluster.json').write_text('{"admin":"sample"}')
+    args = f' runservice -N "StoreAssistantDB" -D "{cluster}" -o "-p 55433 -h 127.0.0.1"'
+    original = f'"{old / "pg/bin/pg_ctl.exe"}"{args}'
+    commands = [original]
+    monkeypatch.setattr(m, 'database_command', lambda: commands[-1])
+    monkeypatch.setattr(m, 'control', lambda action, service: events.append((action, service)))
+
+    def run(*cmd):
+        if cmd[2] == m.DB_SERVICE:
+            assert old.exists() and 'backup' in events
+            commands.append(cmd[-1])
+
+    def connect(_):
+        if fail:
+            raise RuntimeError('database failed')
+        return nullcontext(SimpleNamespace(execute=lambda _: SimpleNamespace(fetchone=lambda: (str(cluster),))))
+
+    monkeypatch.setattr(m, 'run', run)
+    monkeypatch.setattr(m, 'connect_admin', connect)
+    if fail:
+        with pytest.raises(RuntimeError, match='database failed'):
+            m.install()
+        assert commands[-1] == original and old.exists() and 'migrate' not in events
+        assert (m.ROOT / 'active').read_text() == previous.name
+    else:
+        m.install()
+        assert not old.exists() and len(commands) == 2
+    assert commands[1] == f'"{current / "pg/bin/pg_ctl.exe"}"{args}'
+    assert events.index('backup') < events.index(('Stop', m.DB_SERVICE)) < events.index(('Start', m.DB_SERVICE))
+
+
+def test_locked_release_does_not_fail_upgrade(installation, monkeypatch, capsys):
+    m, _, _ = installation
+    old, previous, current = upgrade_sample(m, monkeypatch)
+
+    def locked(path):
+        assert path == old
+        raise PermissionError('locked')
+
+    monkeypatch.setattr(m.shutil, 'rmtree', locked)
+    m.install()
+    assert '暂时无法清理' in capsys.readouterr().out
+    assert (m.ROOT / 'active').read_text() == current.name
+    assert old.exists() and previous.exists()
 
 
 @pytest.mark.parametrize('failure', ['backup', 'migrate', 'start'])
