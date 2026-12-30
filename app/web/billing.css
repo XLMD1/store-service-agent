@@ -45,6 +45,21 @@
 :is(#ticket-billing,#customer-bill) summary{cursor:pointer;font-weight:600}
 :is(#ticket-billing,#customer-bill) .customer-tools{justify-content:flex-start;margin:8px 0}
 .bill-row-actions button{min-height:38px;padding:6px 12px}
+.ticket-collections{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:10px}
+.ticket-collections h3{margin:0 0 8px}
+.ticket-collection-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:0;padding:8px;background:var(--wash);border-radius:8px}
+.ticket-collection-totals div{min-width:0;padding:0 4px}
+.ticket-collection-totals div+div{border-left:1px solid var(--line);padding-left:8px}
+.ticket-collection-totals dt,.ticket-collections li span{font-size:.82rem;color:var(--muted)}
+.ticket-collection-totals dd{margin:2px 0 0;font-size:1rem;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ticket-collection-totals div:last-child dd{color:var(--primary-hover)}
+.ticket-collections p{margin:8px 0 0;font-size:.85rem}
+.ticket-collections ul{list-style:none;padding:0;margin:0}
+.ticket-collections li{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:10px 0 0;overflow-wrap:anywhere}
+.ticket-collections li+li{border-top:1px solid var(--line);margin-top:10px}
+.ticket-collections li>div{flex:1 1 220px;min-width:0}
+.ticket-collections li small{display:block;margin-top:2px}
+.ticket-collections li button{min-height:38px}
 #batch-pay:not(:empty){padding:10px 0;position:sticky;top:0;background:var(--surface);z-index:1}
 @media(max-width:600px){.bill-balances b{font-size:18px}.bill-table th:first-child{max-width:112px}}
 

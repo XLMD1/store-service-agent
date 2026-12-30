@@ -78,19 +78,22 @@ function billEntry(kind,cid,bill,refresh,source){
   const target=bill.rows.find(r=>r.id===source);
   const form=billDialog(billKinds[kind]+' · '+bill.name,`
     ${target?`<strong>${target.day} · ${billKinds[target.kind]} · ${feeMoney(target.amount)}</strong>`:''}
+    ${kind==='handover'?`<small>${esc(target.actor||'师傅')} · 还需上交 ${feeMoney(target.held)}</small>`:''}
     ${choose?billSelect(sales?'选择该客户的出库或提货单':'选择原单','source',[['','请选择'],...choices.map(s=>[s.id,s.label])]):''}
     ${sales?feeMoneyField('成交单价（元）','unit','',true)+feeMoneyField('本单优惠（元）','discount','0',true)+'<b data-total></b>':''}
     ${service?billSelect('收费项目','category',Object.entries(billCategories)):''}
-    ${sales||reverse?'':feeMoneyField(kind==='quote'?'约定单价（元，不算欠款）':'金额（元）','amount',kind==='handover'?(target.held/100).toFixed(2):'',true)}
+    ${sales||reverse?'':feeMoneyField(kind==='quote'?'约定单价（元，不算欠款）':kind==='handover'?'本次上交金额（元）':'金额（元）','amount',kind==='handover'?(target.held/100).toFixed(2):'',true)}
     ${money?billSelect('收付款方式','method',[['','请选择'],...Object.entries(billMethods)]):''}
     ${billDate()}${field(reverse?'撤销原因':'依据或备注','note','','required maxlength="500"')}
     <small>${({credit:'只减少客户应付金额。退货入库、退钱给客户都要另行登记。',receipt:'先抵扣最早的欠款，剩下的钱留在客户余额里。',
       reverse:'仅用于记错账。撤销后保留原记录，重新计算余额，不会退钱给客户。',refund:'仅登记已经退回的款项。',goods:'按整张出库单登记，不再次扣减库存。',
-      collection:'仅登记实际代收款，上交门店或抵扣工费的金额由老板核对。'})[kind]||'请核对原单与金额后确认。'}</small>`,
+      collection:'仅登记实际代收款，上交门店或抵扣工费的金额由老板核对。',
+      handover:'登记师傅实际交给门店的钱，可以分次上交。这笔客户付款已经入账。'})[kind]||'请核对原单与金额后确认。'}</small>`,
     kind==='collection'?'/billing/collect/'+source:'/billing/customers/'+cid,v=>{
       const unit=sales?feeCents(v.unit):null,discount=sales?feeCents(v.discount):0;
       const amount=sales?choices.find(s=>s.id===v.source).quantity*unit-discount:reverse?0:feeCents(v.amount);
       if(sales&&amount<=0)throw new Error('请核对成交金额和优惠。');
+      if(kind==='handover'&&(amount==null||amount<=0||amount>target.held))throw new Error('请填写大于零且不超过 '+feeMoney(target.held)+' 的上交金额。');
       return {kind,day:v.day,amount,unit,discount,note:v.note.trim(),source:source||v.source||null,
         source_version:choices.find(s=>s.id===(source||v.source))?.version??null,category:v.category||null,method:v.method||null};
     },refresh);
@@ -140,6 +143,31 @@ function exportBill(name,rows){
   a.href=url;a.download=name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
+function ticketCollections(rows,ticket,action){
+  const collected=rows.filter(row=>row.valid&&row.kind==='collection'&&row.source===ticket);
+  if(!collected.length)return '';
+  const handovers=new Map();
+  for(const row of rows){
+    if(row.valid&&row.kind==='handover')handovers.set(row.source,(handovers.get(row.source)||0)+row.amount);
+  }
+  const totals=collected.reduce((sum,row)=>({
+    amount:sum.amount+row.amount, paid:sum.paid+(handovers.get(row.id)||0), held:sum.held+row.held
+  }),{amount:0,paid:0,held:0});
+  const deducted=totals.amount-totals.paid-totals.held;
+  return `<section class="ticket-collections" aria-labelledby="ticket-collections-title">
+    <h3 id="ticket-collections-title" tabindex="-1">本单师傅代收</h3>
+    <dl class="ticket-collection-totals">${[['代收金额',totals.amount],['已上交',totals.paid],['还需上交',totals.held]].map(([label,value])=>
+      `<div><dt>${label}</dt><dd>${feeMoney(value)}</dd></div>`).join('')}</dl>
+    ${deducted>0?`<p class="muted">已抵扣工费 ${feeMoney(deducted)}</p>`:''}
+    <ul>${collected.map(row=>{
+      const paid=handovers.get(row.id)||0, used=row.amount-paid-row.held;
+      return `<li><div><strong>${esc(row.actor||'师傅')} <span>${esc(row.day)}</span></strong>
+        ${collected.length>1?`<small>代收 ${feeMoney(row.amount)} · 已上交 ${feeMoney(paid)} · 还需上交 ${feeMoney(row.held)}${used>0?` · 已抵工费 ${feeMoney(used)}`:''}</small>`:''}</div>
+        ${row.held>0?action('handover',row.id,'登记上交'):''}</li>`;
+    }).join('')}</ul>
+  </section>`;
+}
+
 async function customerBill(panel,cid,ticket=null,expanded=false){
   try{
     const bill=await api('/billing/customers/'+cid);
@@ -152,14 +180,18 @@ async function customerBill(panel,cid,ticket=null,expanded=false){
         ${legacy.map(s=>`<article class="service-row">${esc(s.label)}
           <small class="directory-note">${s.billed?'已记货款':'待记货款'}</small></article>`).join('')}`:'';
     }
-    const refresh=async()=>{
+    const refresh=async(quickHandover)=>{
+      const keepOpen=!quickHandover||panel.querySelector(':scope > details')?.open;
       if(!ticket&&panel.isConnected){
         const customer=await api('/tickets/customers/'+cid);
         if(panel.isConnected)customerLifecycle(customer);
       }
-      await customerBill(panel,cid,ticket,true);
+      await customerBill(panel,cid,ticket,keepOpen);
+      if(quickHandover&&panel.isConnected){
+        notify('已登记师傅上交代收款。',true);
+        panel.querySelector('#ticket-collections-title')?.focus({preventScroll:true});
+      }
     };
-    const act=(kind,id)=>billEntry(kind,cid,bill,refresh,id);
     const action=(kind,id='',title=billKinds[kind])=>bill.archived?'':`<button type="button" data-kind="${kind}" data-id="${id}">${title}</button>`;
     const label=r=>[r.prepaid_order?'留货预付款':r.prepaid_refund?'留货退款':billKinds[r.kind],billCategories[r.category],billMethods[r.method]].filter(Boolean).join(' · ');
     const pending=bill.sources.filter(s=>s.kind==='goods').length;
@@ -167,6 +199,7 @@ async function customerBill(panel,cid,ticket=null,expanded=false){
       ${ticket?action('service',ticket,'本单应收费'):action('goods','','记应收货款')}${action('receipt','','记收款')}</div></div>
       <div class="bill-balances"><span>客户还欠 <b>${feeMoney(bill.due)}</b></span><span>${bill.advance>bill.available?'可用余额':'客户余额'} <b>${feeMoney(bill.available)}</b></span>
         ${bill.advance>bill.available?`<span>留货预付款 <b>${feeMoney(bill.advance-bill.available)}</b></span>`:''}</div>
+      ${ticket?ticketCollections(rows,ticket,action):''}
       ${pending?`<p class="state">${pending} 张出库或提货单还没记货款，暂未计入账单。</p>`:''}
       <details ${expanded?'open':''}><summary>账单明细与更多操作 · ${rows.length} 笔</summary>
         <div class="customer-tools">${['service','quote','opening'].map(k=>action(k)).join('')}<button data-export>导出全部</button><button data-print>打印筛选明细</button></div>
@@ -179,7 +212,7 @@ async function customerBill(panel,cid,ticket=null,expanded=false){
           ${r.prepaid_order?`<small>本单可抵 ${feeMoney(bill.reserved[r.prepaid_order])} · <a href="#sales?customer=${cid}&order=${r.prepaid_order}">查看要货单</a></small>`:''}
           ${r.valid&&!r.prepaid_order&&!r.prepaid_refund?`<div class="bill-row-actions">${['opening','service','goods'].includes(r.kind)?action('credit',r.id):''}
           ${(['receipt','collection','release'].includes(r.kind)&&bill.available)||(r.prepaid_used&&bill.unallocated[r.id])?action('refund',r.id):''}
-          ${r.held?action('handover',r.id):''}${r.kind==='release'||r.prepaid_used?'':action('reverse',r.id)}</div>`:''}</article>`).join('')}
+          ${r.held&&(!ticket||r.source!==ticket)?action('handover',r.id):''}${r.kind==='release'||r.prepaid_used?'':action('reverse',r.id)}</div>`:''}</article>`).join('')}
       </details>`;
     if(rows.length){
       const range=panel.querySelector('[data-range]'), search=panel.querySelector('[data-search]');
@@ -190,7 +223,9 @@ async function customerBill(panel,cid,ticket=null,expanded=false){
         articles[i].hidden=!match[range.value]||![r.day,r.id,r.source,r.label,r.order_id].some(v=>v?.includes(search.value.trim()));
       });
     }
-    panel.querySelectorAll('[data-kind]').forEach(b=>{b.onclick=()=>act(b.dataset.kind,b.dataset.id);});
+    panel.querySelectorAll('[data-kind]').forEach(b=>{
+      b.onclick=()=>billEntry(b.dataset.kind,cid,bill,()=>refresh(!!b.closest('.ticket-collections')),b.dataset.id);
+    });
     panel.querySelector('[data-print]').onclick=()=>{
       const visible=new Set([...panel.querySelectorAll('[data-row]:not([hidden])')].map(a=>a.dataset.row));
       printBill(bill.name+' · 客户对账单（筛选明细）　客户还欠 '+feeMoney(bill.due)+' · 可用余额 '+feeMoney(bill.available)+' · 留货预付款 '+feeMoney(bill.advance-bill.available),
