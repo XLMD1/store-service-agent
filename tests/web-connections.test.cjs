@@ -8,6 +8,7 @@ async function page(t,info){
   t.after(()=>window.close());
   const $=s=>window.document.querySelector(s);
   const writes=[];
+  if(info.fastTimers)window.setTimeout=callback=>setImmediate(callback);
   Object.assign(window,{
     $,esc:String,icon:()=>'',stamp:String,hasPermission:()=>true,render:()=>{},confirm:()=>true,
     field:(_,name)=>`<input name="${name}" type="password">`,
@@ -128,4 +129,20 @@ test('网络检测期间设备与登录设置可用，结果只替换网络面�
   assert.equal($('#lan-config select').value,'192.168.1.2');
   assert.equal($('#lan-remember'),days);
   assert.equal(days.value,'30');
+});
+
+test('网络检测超过原轮询时间后仍能显示有线网络',async t=>{
+  let calls=0;
+  const {$}=await page(t,{fastTimers:true,preview:()=>++calls<=25?{checking:true}:
+    {interfaces:['192.168.2.23'],networks:{'192.168.2.23':'ethernet'}}});
+  for(let i=0;i<30&&!$('#lan-config');i++)await new Promise(resolve=>setImmediate(resolve));
+  assert.match($('.lan-network').textContent,/有线网络 · 192.168.2.23/);
+});
+
+test('查询超时与无可用网卡显示不同提示，仍可重新检测',async t=>{
+  const {$}=await page(t,{networks:{},network_error:'timeout'});
+  assert.match($('.lan-access').textContent,/Windows 网络检测超时/);
+  assert.doesNotMatch($('.lan-access').textContent,/未检测到可用网络/);
+  assert.ok($('#lan-retry'));
+  assert.equal($('#lan-config button[value=open]'),null);
 });

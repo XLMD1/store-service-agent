@@ -99,6 +99,10 @@ window.StoreLAN=(()=>{
     return profile?'':'未识别网络类型，请确认连接的是可信的门店网络。';
   }
   const previewPath='/connections?preview=true';
+  const networkMessages={
+    timeout:'Windows 网络检测超时。连接正常时也可能出现，请点「重新检测」。',
+    failed:'Windows 未能读取网卡信息，请点「重新检测」。'
+  };
   function connection(info){
     if(info.checking)return `<section class="panel lan-access" aria-live="polite">
       <div class="lan-head"><h2>${icon('phone')}手机访问</h2><span class="lan-tag off">检测中</span></div>
@@ -137,7 +141,7 @@ window.StoreLAN=(()=>{
       `<p class="muted">${info.configured?'原连接不可用，请核对网络后重新开启。':'只在电脑上使用时，可保持关闭，无需安装证书。'}</p>`}
       <form id="lan-config" class="fields">
       ${selected?`<div class="lan-network"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/></svg><div><small>${current?'当前网络':network?'已选择':info.networks?.[selected]==='wifi'?'推荐网络':'可用网络'}</small><strong>${label(selected)} · ${esc(selected)}</strong></div></div>`:
-      '<p class="state warning">未检测到可用网络。请连接门店 Wi-Fi 或网线后刷新。</p>'}
+      `<p class="state warning">${networkMessages[info.network_error]||'未检测到可用网络。请连接门店 Wi-Fi 或网线后刷新。'}</p>`}
       <p class="state warning" id="lan-profile" ${network?'':'hidden'}>${network}</p>
       <details><summary>高级设置</summary>
       <label class="field">本机局域网地址<select data-native-select name="ip" ${selected?'':'disabled'}>${options||'<option>暂无可用地址</option>'}</select></label>
@@ -249,7 +253,7 @@ window.StoreLAN=(()=>{
     if(refresh)panel.innerHTML=`<h2>${icon('phone')}手机访问</h2><p role="status">正在重新检测门店网络…</p>`;
     const current=()=>panel.isConnected&&location.hash.split('?')[0]==='#devices';
     try{
-      for(let n=0;n<22;n++){
+      for(let n=0;n<50;n++){
         if(n||!refresh)await new Promise(resolve=>setTimeout(resolve,500));
         if(!current())return;
         const info=await api(previewPath+(refresh&&!n?'&refresh=true':''));
@@ -288,6 +292,7 @@ window.StoreLAN=(()=>{
       try{
         await post('/connections',{ip:stop?'':data.ip,renew:replace,revoke_devices:revoke,password:data.owner_password});
       }catch(error){
+        if(error.status===408||error.status===502)return notify(networkMessages[error.status===408?'timeout':'failed']);
         if(error.status===503)return notify('证书准备失败，请检查电脑文件权限和磁盘空间。');
         if(error.status===409)return notify('请刷新后核对原地址，选择「更换证书」并确认。');
         throw error;
