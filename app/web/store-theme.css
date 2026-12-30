@@ -8,6 +8,16 @@
   --primary:#007b70;
   --primary-hover:#005f58;
   --primary-soft:#e6f6f2;
+  --tone-ok:#08765c;
+  --tone-ok-soft:#e2f6ee;
+  --tone-info:#255dad;
+  --tone-info-soft:#eaf2ff;
+  --tone-warn:#99510c;
+  --tone-warn-soft:#fff1dc;
+  --tone-danger:#b3363e;
+  --tone-danger-soft:#ffebec;
+  --tone-fee:#6646ab;
+  --tone-fee-soft:#f0ebff;
   --focus:#008479;
   --radius-surface:16px;
   --radius-control:9px;
@@ -26,14 +36,14 @@ body { min-height:100dvh; }
   --gutter:clamp(24px,4vw,84px);
   --bar-height:72px;
   --field-line:#82969a;
-  --pending:#965214;
-  --pending-soft:#fff2df;
-  background:var(--page);
+  --pending:var(--tone-warn);
+  --pending-soft:var(--tone-warn-soft);
+  background:linear-gradient(165deg,color-mix(in srgb,var(--primary) 7%,var(--page)),transparent 50%) top/100% 550px no-repeat,var(--page);
 }
 .workspace.store-shell[data-view=desktop] { display:block; max-width:none; }
 .store-shell .shell { min-height:100dvh; }
 .store-shell .shell > :is(.content,.top,.page-footer),.store-bar-inner {
-  max-width:1680px; margin-inline:auto; padding-inline:var(--gutter);
+  max-width:1600px; margin-inline:auto; padding-inline:var(--gutter);
 }
 .store-shell .shell > .content { padding-block:0 24px; }
 .store-shell .shell > .top.material-ink {
@@ -937,4 +947,239 @@ main .sale-launch .button.primary:hover{background:var(--primary);color:white}
 }
 @media screen and (max-width:379px){
   :is(#bill-period,#sp-query) label:has(input[type=date]){grid-column:1/-1}
+}
+
+/* 库存与单据 */
+.store-shell .operation-grid .operation-link{
+  grid-template-columns:auto minmax(0,1fr);align-content:center;gap:2px 12px;
+  background:var(--wash);border-radius:12px;padding:14px
+}
+.store-shell .operation-grid .operation-link:hover{background:var(--primary-soft)}
+.operation-grid .operation-link .icon{
+  grid-row:1/3;align-self:center;width:40px;height:40px;padding:9px;
+  color:var(--primary);background:var(--primary-soft);border-radius:11px
+}
+.operation-grid .operation-link .icon:has(use[href$="#exit"]){color:#a54c11;background:#ffecd6}
+.operation-grid .operation-link .icon:has(use[href$="#clock"]){color:#305db2;background:#e6edff}
+.operation-grid .operation-link .icon:has(use[href$="#file"]){color:#67439c;background:#efeaff}
+.operation-grid .operation-link small{color:var(--muted)}
+@media(max-width:600px){
+  .store-shell .operation-grid .operation-link{grid-template-columns:1fr auto;padding:10px;gap:6px}
+  .operation-grid .operation-link .icon{grid-area:1/2;width:28px;height:28px;padding:5px;border-radius:8px}
+  .operation-grid .operation-link strong{align-self:center;font-size:14px}
+  .operation-grid .operation-link small{grid-column:1/-1}
+}
+@media(min-width:1000px){
+  .store-shell[data-view=desktop] .opening-grid:has(#inbound-form,#movement-form,#opening-form){
+    grid-template-columns:minmax(0,1fr) minmax(365px,36%)
+  }
+  .store-shell[data-view=desktop] :is(#inbound-form,#movement-form,#opening-form){
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px
+  }
+  :is(#inbound-form,#movement-form,#opening-form)>*{grid-column:1/-1}
+  :is(#inbound-form,#movement-form,#opening-form)>.field:has([name=quantity],[name=date],[name=t0],[name=on_hand]){grid-column:auto}
+  .store-shell[data-view=desktop] #stock-count:has(.count-line+.count-line){
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px
+  }
+  #stock-count>:not(.count-line){grid-column:1/-1}
+  #stock-count .count-line{grid-template-columns:minmax(0,1fr) 128px 90px}
+  #stock-count .count-line b{font-size:15px}
+  #stock-count #count-total{text-align:center;font-variant-numeric:tabular-nums}
+}
+@media(min-width:1200px){
+  .store-shell[data-view=desktop] #reservation-search:has(>.check){
+    grid-template-columns:minmax(200px,1fr) minmax(340px,1.5fr) auto auto;align-items:end
+  }
+  .store-shell[data-view=desktop] #reservation-search:has(>.check)>:is(.grid,.check,button.primary){grid-column:auto}
+  .store-shell[data-view=desktop] #reservation-search:has(>.check)>.check{align-self:end;min-height:48px;font-size:14px}
+}
+
+/* 插画只使用标题和操作之间的可用空间。 */
+.section-scene{display:none}
+@media screen and (min-width:960px){
+  .store-shell[data-view=desktop] .top .bar>.section-scene{
+    display:block;width:224px;min-width:0;height:57px;margin-left:auto;pointer-events:none;flex:0 1 224px
+  }
+  .store-shell[data-view=desktop] .top .bar>.section-scene.home{flex-basis:270px;background:url("assets/shop-street.svg") right center / contain no-repeat}
+  .store-shell[data-view=desktop] .shell>.top.material-ink{padding-block:18px}
+  .store-shell[data-view=desktop] .shell>.top>p{margin-top:0;font-size:15px}
+  .store-shell[data-view=desktop] .shell>.top:has(>p) .section-scene{transform:translateY(10px)}
+  .store-shell[data-view=desktop] .shell>.page-footer{padding-top:0}
+}
+.store-shell .shell>.top .bar{column-gap:clamp(12px,1.5vw,24px)}
+.store-shell .shell>.top .bar h1{letter-spacing:-.035em}
+.store-shell .shell>.top .bar .page-back{background:transparent;border-color:transparent;padding-inline:0 8px}
+.store-shell .shell>.top .bar .page-back:hover{color:var(--primary-hover);text-decoration:underline;text-underline-offset:4px}
+.store-shell .shell>.top .bar .page-back .icon{background:var(--surface);border:1px solid var(--line);border-radius:9px;width:30px;height:30px;padding:6px}
+.store-shell .shell>.top .bar .page-back:focus-visible{outline:2px solid var(--focus)}
+.store-shell[data-view=mobile] .shell>.top .bar{column-gap:6px;flex-wrap:wrap}
+.store-shell[data-view=mobile] .shell>.top .bar .page-back{padding-right:0}
+.store-shell[data-view=mobile] .shell>.top .bar h1{font-size:21px}
+.store-shell[data-view=mobile] .shell>.top>p{line-height:1.55}
+.store-shell .shell>.content .empty-records{
+  display:grid;justify-items:center;align-content:center;gap:8px;text-align:center;
+  padding:clamp(20px,3.2vw,48px) 16px;background:var(--wash);border-radius:12px;
+  color:var(--muted);line-height:1.7;overflow-wrap:anywhere
+}
+.empty-records>.icon{width:86px;height:68px;stroke:none}
+.empty-records strong{font-size:17px;color:var(--text)}
+.empty-records small{font-size:14px;max-width:36em}
+.empty-records .button{margin-top:6px}
+@media screen and (min-width:960px){
+  .store-shell[data-view=desktop] .content:has(#technician-create,#agent-settings-form,form[data-create],#repair-cases,#source-form){
+    max-width:1392px
+  }
+  .store-shell[data-view=desktop] .shell:has(#technician-create,#agent-settings-form,form[data-create],#repair-cases,#source-form)>:is(.top,.page-footer){
+    max-width:1392px
+  }
+  .store-shell[data-view=desktop] :is(#technician-create,form[data-create],#agent-settings-form){
+    grid-template-columns:minmax(0,1fr) auto;align-items:center
+  }
+  .store-shell[data-view=desktop] :is(#technician-create,form[data-create],#agent-settings-form)>:not(.check,.primary){grid-column:1/-1}
+  .store-shell[data-view=desktop] :is(#technician-create,form[data-create],#agent-settings-form)>.primary{width:auto;min-width:122px}
+  .store-shell .catalog-grid{align-items:start}
+  .store-shell .content:has(#repair-cases)>.panel:has(>details:only-child[open]){grid-column:1/-1}
+}
+.store-shell .catalog-grid .section-note strong{font-variant-numeric:tabular-nums;color:var(--primary-hover)}
+.store-shell .catalog-grid .section-note{display:flex;align-items:center;justify-content:space-between}
+.store-shell .catalog-grid .section-note small{color:var(--muted);font-weight:400}
+.store-shell .catalog-grid>section>h2,.store-shell .agent-settings h2,.store-shell .content:has(#technician-create) .panel>h2{display:flex;gap:10px;align-items:center}
+.store-shell :is(.catalog-grid,.agent-settings) h2>.icon,.store-shell .content:has(#technician-create) h2>.icon{
+  width:36px;height:36px;padding:8px;background:var(--primary-soft);color:var(--primary);border-radius:10px
+}
+.store-shell :is(.catalog-grid,.agent-settings) .panel:nth-child(2) h2>.icon{background:#eaf1ff;color:#2e5fb2}
+.store-shell :is(.catalog-grid,.agent-settings,.content:has(#technician-create)) h2:has(>.icon){border-inline-start:0;padding-inline-start:0}
+
+.manual-versions .actions:empty{display:none}
+@media screen and (min-width:960px){
+  .store-shell[data-view=desktop] .content:has(#repair-cases):has(.manual-lookup .empty-records):has(.manual-versions .empty-records)>.panel:is(.manual-lookup,.manual-versions){
+    grid-column:auto
+  }
+  .store-shell[data-view=desktop] :is(.manual-versions,.manual-lookup) .empty-records{min-height:230px}
+  .store-shell[data-view=desktop] #source-list .empty-records{min-height:280px}
+}
+.draft-readback{display:none}
+@media screen and (min-width:1000px){
+  .store-shell[data-view=desktop] .opening-grid aside>div:has(>.state:only-child)+.draft-readback{
+    display:block;margin-top:20px;border-top:1px solid var(--line);padding-top:18px
+  }
+  .draft-readback h3{display:flex;gap:8px;align-items:center;margin:0}
+  .draft-readback .icon{color:var(--primary)}
+  .draft-readback dl{margin:10px 0 0}
+  .draft-readback dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:12px 0}
+  .draft-readback dl>div+div{border-top:1px dashed var(--line)}
+  .draft-readback dt{color:var(--muted);flex:none}
+  .draft-readback dd{margin:0;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;font-weight:650}
+  .draft-readback dd.muted{font-weight:400}
+}
+
+/* 已预留和可售合计为实物在库。 */
+.store-shell .stock-figures{min-width:0}
+.stock-figures:has(.stock-share) dt::before{
+  content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px
+}
+.stock-figures:has(.stock-share) .metrics>div:first-child dt::before{display:none}
+.stock-figures .metrics>div:nth-child(2) dt::before{background:#e59a37}
+.stock-figures .metrics>div:last-child dt::before{background:var(--primary)}
+.stock-share{
+  display:block;width:100%;height:7px;margin-top:10px;appearance:none;
+  border:none;border-radius:6px;overflow:hidden;background:var(--primary)
+}
+.stock-share::-webkit-progress-bar{background:var(--primary)}
+.stock-share::-webkit-progress-value{background:#e59a37}
+.stock-share::-moz-progress-bar{background:#e59a37}
+.stock-sheet .metrics dd{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.stock-sheet .metrics>div:nth-child(2) dd{color:var(--tone-warn)}
+.stock-sheet .stock-entry:focus-within{background:var(--row-hover)}
+
+/* 桌面长列表的表头停在导航栏下方。 */
+@media screen and (min-width:1000px){
+  .store-shell[data-view=desktop] :is(.tickets div.ticket-columns,.archive-table thead){
+    position:sticky;top:var(--bar-height);z-index:2;background:#eff5f5;
+    box-shadow:0 1px var(--line);color:#415a66
+  }
+  .store-shell .content :is(.ticket-line,.archive-table tbody tr){scroll-margin-top:48px}
+}
+@media(hover:hover){
+  .store-shell .content :is(.archive-table,.bill-table,.impact) tbody tr:not(.archive-record-detail):hover>:is(td,th),
+  .store-shell .content :is(.stock-event,.stock-check,.import-row,.ticket-line):hover{background:var(--row-hover)}
+}
+.store-shell .content :is(.metrics,.bill-table,.impact,.stock-event,.receipt,.fee-overview,.sp-group,.ticket-line){
+  font-variant-numeric:tabular-nums
+}
+.store-shell .content :is(.button,button,summary):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.store-shell .content .field>span{font-size:14px}
+.store-shell .content :where(button.primary,.button.primary){font-weight:650}
+.store-shell .content .panel:has(>form[data-create],>#technician-create) details[open]{
+  background:var(--wash);border-radius:12px;padding:8px
+}
+.store-shell .agent-settings .panel:has(#agent-settings-form){border-top:3px solid var(--tone-info)}
+.store-shell .agent-settings .agent-clear-key>summary{color:var(--tone-danger)}
+
+/* 切换慢页面时的占位与保存状态 */
+.route-loading{
+  position:fixed;inset:var(--bar-height) 0 0;z-index:12;background:var(--page);
+  color:var(--muted);font-size:14px;padding:30px var(--gutter)
+}
+.route-loading>div{margin:auto;max-width:1400px}
+.route-loading i{display:block;border-radius:12px;margin-top:18px;height:72px;background:#e3ebed}
+.route-loading i:first-child{width:min(240px,55%);height:28px}
+.route-loading i:last-child{height:clamp(120px,35vh,380px);background:repeating-linear-gradient(#e6edef 0 40px,transparent 40px 56px)}
+.store-shell [aria-busy=true] button.primary:disabled{cursor:progress;opacity:.78}
+.store-shell [aria-busy=true] button.primary:disabled::before{
+  content:"";display:inline-block;box-sizing:border-box;width:15px;height:15px;flex:none;
+  vertical-align:-2px;margin-right:4px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%
+}
+#notice:not([hidden]){
+  display:flex;align-items:center;gap:10px;color:var(--tone-warn);background:#fffbf4;
+  border:1px solid #ebcc96;border-radius:14px;padding:12px 14px;
+  font-size:15px;line-height:1.65;overflow-wrap:anywhere;z-index:20
+}
+#notice.saved:not([hidden]){color:var(--tone-ok);border-color:#96d5bd;background:#f3fff9}
+#notice .icon{width:22px;height:22px;flex:none}
+#notice #dismiss{order:1;flex:none;margin-left:auto;min-height:40px;padding-inline:12px;background:white;color:inherit}
+@media(prefers-reduced-motion:no-preference){
+  .route-loading i{animation:store-pulse 1s ease-in-out infinite alternate}
+  .store-shell [aria-busy=true] button.primary:disabled::before{animation:store-spin .8s linear infinite}
+  .store-shell dialog[open],#notice:not([hidden]){animation:store-in .16s ease-out}
+  .store-shell details[open] > :not(summary,form,dialog,.picker-choices){animation:store-fade .15s ease-out}
+  .store-shell .content :is(.button,button,.ticket-line,.row,.activity-row){transition:background-color .15s,border-color .15s,box-shadow .15s}
+  @keyframes store-spin{to{transform:rotate(360deg)}}
+  @keyframes store-pulse{from{opacity:.5}}
+  @keyframes store-fade{from{opacity:.45}}
+  @keyframes store-in{from{opacity:0;translate:0 6px}}
+}
+@media(prefers-reduced-motion:reduce){
+  .store-shell *,.store-shell *::before,.store-shell *::after{animation:none!important;transition:none!important;scroll-behavior:auto}
+}
+
+/* 长表单的主操作随表单滚动，避开手机导航和屏幕键盘。 */
+@media screen and (max-width:999px){
+  .store-shell[data-view=mobile]:has(.mobile-primary){--nav-bottom:calc(72px + env(safe-area-inset-bottom))}
+  .store-shell[data-view=mobile] .content :is(input,textarea,select){scroll-margin-block:12px 72px}
+  .store-shell[data-view=mobile] .content :is(button.primary,.button.primary,summary){min-height:44px}
+  body:has(.store-shell[data-view=mobile]) dialog[open]:not(.manual-reader){
+    max-height:calc(100dvh - 24px);max-width:calc(100vw - 20px);overflow-y:auto;overscroll-behavior:contain;
+    scroll-padding-bottom:20px
+  }
+  .keyboard-open .store-shell[data-view=mobile] dialog[open]:not(.manual-reader){
+    max-height:calc(100dvh - var(--keyboard-inset) - 24px);bottom:var(--keyboard-inset)
+  }
+}
+@media screen and (max-width:999px) and (min-height:620px){
+  html:not(.keyboard-open) .store-shell[data-view=mobile] :is(#opening-form,#inbound-form,#movement-form,#correction-form,#fee-report-edit,#fee-new-report,#ticket-change)>button.primary:last-child{
+    position:sticky;bottom:var(--nav-bottom,calc(10px + env(safe-area-inset-bottom)));z-index:2;
+    box-shadow:0 -6px 14px #123d4412,0 6px 0 6px white
+  }
+  html:not(.keyboard-open) .store-shell[data-view=mobile] .shell:has(#intake){
+    padding-bottom:calc(126px + var(--nav-bottom,0px))
+  }
+  html:not(.keyboard-open) .store-shell[data-view=mobile] .shell:has(#intake)>.mobile-primary{
+    position:fixed;inset:auto 0 0
+  }
+  html:not(.keyboard-open) .store-shell[data-view=mobile] #intake .ticket-submit{
+    position:fixed;inset:auto 0 var(--nav-bottom,0px);z-index:3;
+    margin:0;background:white;padding:8px 16px;gap:6px;box-shadow:0 -4px 16px #123d440e,0 10px white
+  }
+  html:has(.store-shell[data-view=mobile] #intake){scroll-padding-bottom:134px}
 }

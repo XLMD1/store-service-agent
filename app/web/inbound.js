@@ -64,7 +64,7 @@ function inboundImpact(preview){
 }
 async function inboundPage(params){
   if(!canInbound())throw new Error('当前账号没有入库权限。');
-  await loadCatalog();const item=params.get('draft')?await api('/drafts/'+encodeURIComponent(params.get('draft'))):null;
+  const [item]=await Promise.all([params.get('draft')?api('/drafts/'+encodeURIComponent(params.get('draft'))):null,loadCatalog()]);
   if(item&&item.kind!=='inventory_inbound')throw new Error('此草稿属于其他业务，请从待核对列表打开。');
   const key=history.state?.storeView?.key;
   const resume=item?.state==='succeeded'?null:pageViews.get(key)?.inbound;
@@ -77,9 +77,10 @@ async function inboundPage(params){
     </div>
     <div class="section-head"><strong id="purchase-total" aria-live="polite"></strong>
       <a href="#business-report?view=stock">查进货货款</a></div></div>`:'';
-  shell('入库登记','新到货走入库；原有库存请单独登记',`<div class="grid opening-grid inbound-layout"><section class="panel"><p class="step">01 / 核对到货</p><h2>本次入库资料</h2><form id="inbound-form" class="fields"><div class="grid two">${select('库房','warehouse_id',state.warehouses,value.warehouse_id,true)}${select('型号','model_id',state.models,value.model_id,true)}</div>${field('本次入库数量','quantity',value.quantity??'','min="1" step="1"','number')}${purchaseFields}${movementTimeFields('入库日期',resume?{parameters:resume}:item)}${field('到货依据与备注（可选）','basis_note',value.basis_note||'','maxlength="1000"')}<button class="primary" type="submit">保存草稿并预览</button></form></section><aside class="panel"><p class="step">02 / 人工确认</p><h2>入库影响</h2><div id="inbound-preview"><div class="state">先保存资料，${isMockMode()?'由前端模拟':'由后端读取最新库存并计算'}预计影响；保存草稿不会增加库存。</div></div></aside></div>`,'',true);
+  shell('入库登记','新到货走入库；原有库存请单独登记',`<div class="grid opening-grid inbound-layout"><section class="panel"><p class="step">01 / 核对到货</p><h2>本次入库资料</h2><form id="inbound-form" class="fields"><div class="grid two">${select('库房','warehouse_id',state.warehouses,value.warehouse_id,true)}${select('型号','model_id',state.models,value.model_id,true)}</div>${field('本次入库数量','quantity',value.quantity??'','min="1" step="1"','number')}${movementTimeFields('入库日期',resume?{parameters:resume}:item)}${purchaseFields}${field('到货依据与备注（可选）','basis_note',value.basis_note||'','maxlength="1000"')}<button class="primary" type="submit">保存草稿并预览</button></form></section><aside class="panel"><p class="step">02 / 人工确认</p><h2>入库影响</h2><div id="inbound-preview"><div class="state">先保存资料，${isMockMode()?'由前端模拟':'由后端读取最新库存并计算'}预计影响；保存草稿不会增加库存。</div></div></aside></div>`,'',true);
   const view=pageViews.get(key);
   const form=$('#inbound-form'),panel=$('#inbound-preview');
+  bindStockSummary(form,panel);
   const originalAt=bindMovementTime(form,occurred.at);
 
   if(purchaseFields){
@@ -94,7 +95,11 @@ async function inboundPage(params){
     form.addEventListener('input',updateCost);
     updateCost();
   }
-  const dirtyForm=()=>{dirty=true;panel.innerHTML='<div class="state warning">资料已修改，请重新保存草稿并核对预览。</div>';};
+  const dirtyForm=()=>{
+    dirty=true;
+    panel.innerHTML=current?'<div class="state warning">资料已修改，请重新保存草稿并核对预览。</div>':
+      '<div class="state">保存草稿后可查看入库前后的数量，确认后才会增加库存。</div>';
+  };
   form.addEventListener('input',dirtyForm);form.addEventListener('change',dirtyForm);
   async function show(){
     if(!current)return;
@@ -142,9 +147,9 @@ async function inboundPage(params){
 }
 async function pendingPage(){
   const version=++pendingPageVersion,route=location.hash;
-  await loadCatalog();const rows=await api(isMockMode()?'/drafts':'/drafts?manual_only=true');
+  const [rows]=await Promise.all([api(isMockMode()?'/drafts':'/drafts?manual_only=true'),loadCatalog()]);
   if(version!==pendingPageVersion||route!==location.hash)return;
-  const inventoryContent=`<section class="panel"><h2>未完成草稿 · ${rows.length}项</h2>${rows.length?rows.map(row=>`<article class="row"><div><h3>${correctionNames[row.kind]||movementTypes[row.kind]?.name||(row.kind==='inventory_inbound'?'入库登记':'登记初始库存')} · 第${row.version}版</h3><p>${esc(row.preview?.warehouse?.name||state.warehouses.find(x=>x.id===row.parameters.warehouse_id)?.name||(row.parameters.reservation_id?'具体预留 '+row.parameters.reservation_id:'库房待补'))} · ${esc(row.preview?.model?.name||state.models.find(x=>x.id===row.parameters.model_id)?.name||(row.parameters.reservation_id?'按原预留办理':'型号待补'))}</p>${isMockMode()?`<p>保存：${stamp(row.updated_at)}</p>`:''}<span class="badge">${row.state==='missing'?'待补信息':'待人工确认'}</span></div><div class="actions"><a class="button" href="#${correctionNames[row.kind]?'correction':movementTypes[row.kind]?'movement':row.kind==='inventory_inbound'?'inbound':'opening'}?draft=${row.id}">继续核对</a><button type="button" data-delete-draft="${esc(row.id)}" data-version="${row.version}">删除草稿</button></div></article>`).join(''):'<div class="state">当前没有待处理草稿。已提交的库存事实不会因退出或关闭页面消失。</div>'}</section>`;
+  const inventoryContent=`<section class="panel"><h2>未完成草稿 · ${rows.length}项</h2>${rows.length?rows.map(row=>`<article class="row"><div><h3>${correctionNames[row.kind]||movementTypes[row.kind]?.name||(row.kind==='inventory_inbound'?'入库登记':'登记初始库存')} · 第${row.version}版</h3><p>${esc(row.preview?.warehouse?.name||state.warehouses.find(x=>x.id===row.parameters.warehouse_id)?.name||(row.parameters.reservation_id?'具体预留 '+row.parameters.reservation_id:'库房待补'))} · ${esc(row.preview?.model?.name||state.models.find(x=>x.id===row.parameters.model_id)?.name||(row.parameters.reservation_id?'按原预留办理':'型号待补'))}</p>${isMockMode()?`<p>保存：${stamp(row.updated_at)}</p>`:''}<span class="badge">${row.state==='missing'?'待补信息':'待人工确认'}</span></div><div class="actions"><a class="button" href="#${correctionNames[row.kind]?'correction':movementTypes[row.kind]?'movement':row.kind==='inventory_inbound'?'inbound':'opening'}?draft=${row.id}">继续核对</a><button type="button" data-delete-draft="${esc(row.id)}" data-version="${row.version}">删除草稿</button></div></article>`).join(''):`<div class="empty-records">${icon('spot-compose')}<strong>当前没有待处理草稿。</strong><small>已提交的库存事实不会因退出或关闭页面消失。</small>${isMockMode()?'':'<a class="button" href="#task-center">查看业务记录</a>'}</div>`}</section>`;
   const services=isMockMode()?servicePendingItems():[];
   const serviceContent=`<section class="panel"><h2>售后待核对 · ${services.length}项</h2>${services.map(row=>`<article class="row"><div><h3>${esc(row.title)}</h3><p>${esc(row.hint)}</p><small>保存：${stamp(row.savedAt)}</small></div><a class="button" href="${row.href}">继续核对</a></article>`).join('')||'<p class="state">没有售后待核对草稿。</p>'}</section>`;
   shell(isMockMode()?'待核对':'业务中心',isMockMode()?'售后与库存草稿 · 选择分类后继续核对':'仅显示本账号当前有权限处理的未完成草稿',`${isMockMode()?'<div class="actions" role="group" aria-label="待核对分类"><button data-pending-filter="all" aria-pressed="true">全部</button><button data-pending-filter="service" aria-pressed="false">售后</button><button data-pending-filter="inventory" aria-pressed="false">库存</button></div><div id="service-pending-list">'+serviceContent+'</div>':centerTabs('pending')}<div id="inventory-pending-list">${inventoryContent}</div>`,'',false);

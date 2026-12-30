@@ -7,6 +7,27 @@ const {JSDOM}=require('jsdom');
 const html=fs.readFileSync(require.resolve('../app/web/index.html'),'utf8');
 const sources=[...html.matchAll(/<script defer src="\/web\/([^"]+)"/g)].map(match=>fs.readFileSync(require.resolve('../app/web/'+match[1]),'utf8')).join('\n');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+test('库存趋势切换日期时停止监听已移除的图表',()=>{
+  const dom=new JSDOM('<section></section>');
+  const panel=dom.window.document.querySelector('section');
+  let resize,disconnected=false;
+  const context=vm.createContext({icon:()=>'',ResizeObserver:class {
+    constructor(callback){resize=()=>callback([],this);}
+    observe(){}
+    disconnect(){disconnected=true;}
+  }});
+  vm.runInContext(fs.readFileSync(require.resolve('../app/web/business-report.js'),'utf8'),context);
+  const day={start:'2026-12-01',end:'2026-12-01',inbound:1,total_out:0};
+  context.renderHomeTrend(panel,{current:{...day,days:1,metrics:day},details:{stock:[],trend:[day]}});
+  Object.defineProperty(panel.querySelector('.br-chart'),'clientWidth',{value:500});
+  resize();
+  assert.equal(disconnected,false);
+  panel.textContent='正在读取趋势…';
+  resize();
+  assert.equal(disconnected,true);
+  assert.equal(panel.textContent,'正在读取趋势…');
+  dom.window.close();
+});
 const clone=value=>JSON.parse(JSON.stringify(value));
 const quantities={on_hand:10,reserved:3,available:7};
 const taskSeed=()=>({id:'task-1',text:'样例入库两台',version:2,state:'awaiting_confirmation',question:'',updated_at:'2026-11-03T10:00:00Z',created_at:'2026-11-03T10:00:00Z',budget:{model_attempts:1,max_model_attempts:3},items:[{id:'item-1',action:'inventory_inbound',state:'awaiting_confirmation',question:'',candidates:{},result:null,draft:{id:'draft-1',version:1,operation_id:'op-1',kind:'inventory_inbound',state:'ready',parameters:{warehouse_id:'w',model_id:'m',quantity:2,basis_note:'虚构到货依据',occurred:{precision:'date',date:'2026-11-03'}},preview:{warehouse:{name:'样例库'},model:{name:'样例型号'},before:quantities,after:{on_hand:12,reserved:3,available:9}}}}]});
@@ -32,6 +53,28 @@ async function harness(route='home',handler){
   };
   vm.runInContext(sources+'\nwindow.renderForTest=render;',dom.getInternalVMContext());await tick();await tick();return {dom,w,d:w.document,calls};
 }
+test('首次进入业务中心时复用工作台的更新检查，日历可立即操作',async()=>{
+  const pending=Promise.withResolvers();
+  const h=await harness('home',({path})=>{
+    if(path==='/api/auth/me')return Response.json({username:'sample',roles:['owner'],permissions:['inventory.read']});
+    if(path==='/api/version')return Response.json({version:'2.0.0'});
+    if(path==='/api/version/updates')return pending.promise;
+    if(path==='/api/version/updates?force=true')return Response.json({status:'current'});
+  });
+  try{
+    h.w.history.replaceState(null,'','#task-center');
+    await h.w.renderForTest();await tick();
+    const day=h.d.querySelector('[data-agent-date]');
+    day.click();
+    assert.equal(day.getAttribute('aria-pressed'),'true');
+    assert.equal(h.calls.filter(c=>c.path==='/api/version/updates').length,1);
+    pending.resolve(Response.json({status:'unavailable'}));
+    await tick();
+    assert.match(h.d.querySelector('#version-info p').textContent,/暂时无法检查/);
+    h.d.querySelector('#version-info button').click();await tick();
+    assert.equal(h.d.querySelector('#version-info p').textContent,'已是最新版本');
+  }finally{h.dom.window.close();}
+});
 test('real home explains missing model and retains the same request id after lost save response',async()=>{
   let fail=true;const seen=[];
   const h=await harness('home',call=>{if(call.path==='/api/agent/tasks'&&call.method==='POST'){seen.push(call.body);if(fail){fail=false;throw Error('lost');}}});
@@ -156,7 +199,7 @@ test('工作台展示最近业务和可直接打开的待办，智能任务与�
     if(path==='/api/activity?day=2026-11-04&recent=true')return new Response(JSON.stringify([
       {group:'sale',kind:'pickup',id:'abc',day:'2026-11-03',time:'15:05:00',actor:'经办人',summary:'样例型号',amount:5000}
     ]));
-    if(path==='/api/tickets')return new Response(JSON.stringify({items:[{state:'new'},{state:'done'},{state:'new',voided:true}]}));
+    if(path==='/api/tickets?summary=todo')return new Response(JSON.stringify({count:1,followup:2}));
     if(path==='/api/drafts?manual_only=true')return new Response('[{},{}]');
     if(path==='/api/agent/tasks?pending_only=true')return new Response('[{"id":"a","state":"completed"},{"id":"b","state":"missing"}]');
     if(path.includes('pending_only'))return new Response('{"items":[{"id":"c","state":"draft_saved"}]}');
@@ -165,6 +208,7 @@ test('工作台展示最近业务和可直接打开的待办，智能任务与�
     assert.equal(h.d.querySelector('.recent-entry').hash,'#sales?order=abc');
     assert.match(h.d.querySelector('.recent-entry').textContent,/提货.*样例型号/s);
     assert.equal(h.d.querySelector('#daily-recent .daily-head a').hash,'#task-center?day=2026-11-03');
+    assert.equal(h.d.querySelector('#daily-next [href="#tickets?status=result"] b').textContent,'2');
     assert.equal(h.d.querySelector('#daily-next [href="#tickets?status=new"] b').textContent,'1');
     assert.equal(h.d.querySelector('#daily-next [href="#pending"] b').textContent,'2');
     assert.equal(h.d.querySelector('#daily-next [href="#task-center?status=pending"] b').textContent,'2');

@@ -98,12 +98,12 @@ async function knowledgePage(params,keepViewer=false){
   ]);
   if(route!==location.hash)return;
   const canImport=hasPermission('knowledge.review')||hasPermission('knowledge.publish');
-  shell('维修资料','查阅说明书和适用型号',`${searchData?manualSearch(searchData.models):''}<section class="panel"><h2>资料版本</h2>
+  shell('维修资料','查阅说明书和适用型号',`${searchData?manualSearch(searchData.models):''}<section class="panel manual-versions"><h2>资料版本</h2>
     ${data.items.map(row=>`<article class="row"><div><h3>${esc(row.title)}</h3>
       <p>${esc(row.document_code)} · ${esc(row.edition)} · ${knowledgeStates[row.state]}</p>
       <p>${esc(row.models.join('、'))}</p></div>
       <a class="button" href="#knowledge?id=${encodeURIComponent(row.id)}">查看资料</a></article>`).join('')
-      ||'<p class="state">当前没有可查看的资料。</p>'}
+      ||`<div class="empty-records">${icon('spot-archive')}<strong>当前没有可查看的资料。</strong>${canImport?'<small>展开「导入说明书」上传资料，审核发布后即可按型号检索。</small>':''}</div>`}
     <div class="actions">${offset?'<a class="button" href="#knowledge?offset='+Math.max(0,offset-50)+'">上一页</a>':''}
       ${data.next_offset!=null?'<a class="button" href="#knowledge?offset='+esc(data.next_offset)+'">下一页</a>':''}</div>
     </section>${experiencePanel()}${canImport?manualImport():''}`,'',true);
@@ -210,7 +210,7 @@ function bindExperiencePanel(panel){
 }
 
 function manualSearch(models){
-  return `<section class="panel"><h2>查说明书原页</h2>
+  return `<section class="panel manual-lookup"><h2>查说明书原页</h2>
     ${models.length?`<form id="knowledge-search" class="fields">
       <div class="grid two"><label class="field"><span>完整型号</span><select name="model" required>
         <option value="">请选择型号</option>
@@ -219,7 +219,7 @@ function manualSearch(models){
       ${field('故障码或关键词','query','','required maxlength="200" placeholder="例如 E3 或 温度"')}</div>
       <div><button type="submit" class="primary">查找原页</button></div>
     </form><p data-search-status class="section-note" role="status"></p><div data-search-results></div>`
-      :'<p class="muted">资料发布后，才会列出可检索的型号。</p>'}</section>`;
+      :`<div class="empty-records">${icon('spot-compose')}<span>资料发布后，才会列出可检索的型号。</span></div>`}</section>`;
 }
 
 function bindManualSearch(form){

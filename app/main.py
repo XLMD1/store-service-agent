@@ -89,7 +89,11 @@ def create_app(settings: Settings | None = None):
             if writing:
                 with listener.guard:
                     listener.active_writes -= 1
-        response.headers['Cache-Control'] = 'no-store'
+        # Revalidate shipped assets on every reload. Never store API data or HTML.
+        asset = (request.url.path.startswith('/web/') and request.method in ('GET', 'HEAD')
+                 and request.url.path.endswith(('.js', '.css', '.svg', '.png'))
+                 and response.status_code in (200, 304))
+        response.headers['Cache-Control'] = 'private, no-cache' if asset else 'no-store'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         return response
 

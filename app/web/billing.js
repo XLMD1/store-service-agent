@@ -164,7 +164,7 @@ async function customerBill(panel,cid,ticket=null,expanded=false){
     const label=r=>[r.prepaid_order?'留货预付款':r.prepaid_refund?'留货退款':billKinds[r.kind],billCategories[r.category],billMethods[r.method]].filter(Boolean).join(' · ');
     const pending=bill.sources.filter(s=>s.kind==='goods').length;
     panel.innerHTML=`<div class="customer-head"><h2>客户账单</h2><div class="customer-tools">
-      ${ticket?action('service',ticket,'本单收费'):action('goods','','记应收货款')}${action('receipt','','记收款')}</div></div>
+      ${ticket?action('service',ticket,'本单应收费'):action('goods','','记应收货款')}${action('receipt','','记收款')}</div></div>
       <div class="bill-balances"><span>客户还欠 <b>${feeMoney(bill.due)}</b></span><span>${bill.advance>bill.available?'可用余额':'客户余额'} <b>${feeMoney(bill.available)}</b></span>
         ${bill.advance>bill.available?`<span>留货预付款 <b>${feeMoney(bill.advance-bill.available)}</b></span>`:''}</div>
       ${pending?`<p class="state">${pending} 张出库或提货单还没记货款，暂未计入账单。</p>`:''}
@@ -216,9 +216,9 @@ function billCustomerOrders(groups,events,start){
     const metrics=g.has_charge?[['原应收',g.gross],['退货或减免',g.credit],['已抵账',g.applied],['客户还欠',g.due]]:
       [['收款',g.received],['已退款',g.refunded],['留货预付',g.reserved],['可用余额',g.available]];
     return `<details class="bill-fee bill-customer" data-order="${esc(g.id)}">
-      <summary><span class="bill-fee-title">${esc(title)}
-        <small>${g.day<start?'往期 · ':''}${g.day} · 单号 ${g.id.slice(0,8)} · ${entries.length?entries.length+' 笔明细':'往期关联单'}</small></span>
+      <summary><span class="bill-fee-title"><strong>${esc(title)}</strong>
         <span class="bill-fee-state ${g.due?'pending':''}">${status}</span>
+        <small>${g.day<start?'往期 · ':''}${g.day} · 单号 ${g.id.slice(0,8)} · ${entries.length?entries.length+' 笔明细':'往期关联单'}</small></span>
         ${metrics.map(([label,value])=>`<span><small>${label}</small>${feeMoney(value)}</span>`).join('')}
       </summary>
       ${!entries.length&&g.has_charge&&g.previous_due!==g.due?`<small>本期收款分配有变化，原单欠款从 ${feeMoney(g.previous_due)} 变为 ${feeMoney(g.due)}。</small>`:''}
@@ -248,9 +248,9 @@ function billFeeOrders(events){
     const paid=sum('支付工费'),deducted=sum('抵扣工费'),due=amount-paid-deducted;
     const metrics=[[work?'确认工费':'此前未付',amount],['本期自扣',deducted],['门店本期已付',paid],['还需支付',due]];
     return `<details class="bill-fee">
-      <summary><span class="bill-fee-title">${esc(info.actual_work||info.context)}
-        <small>${work?work.day:'往期 · '+info.worked_on} · ${entries.length} 笔明细</small></span>
+      <summary><span class="bill-fee-title"><strong>${esc(info.actual_work||info.context)}</strong>
         <span class="bill-fee-state ${due?'pending':''}">${due?(paid||deducted?'部分结算':'未结算'):'已结清'}</span>
+        <small>${work?work.day:'往期 · '+info.worked_on} · ${entries.length} 笔明细</small></span>
         ${metrics.map(([label,value])=>`<span><small>${label}</small>${feeMoney(value)}</span>`).join('')}
       </summary>
       ${info.actual_work&&info.context!==info.actual_work?`<small>原工单 · ${esc(info.context)}</small>`:''}
@@ -259,6 +259,23 @@ function billFeeOrders(events){
       <a href="${feeDetailLink(info.id)}">查看工费详情 →</a>
     </details>`;
   });
+}
+
+function billMetric(key,label,amount){
+  const symbol={due:'wallet',charged_cents:'file',received_cents:'enter',advance:'book',confirmed:'check',
+    paid:'exit',deducted:'clipboard',applied_net:'enter',opening:'history',total:'cart',credit:'history'};
+  return `<div data-metric="${key}"${amount?'':' class="bill-zero"'}><small>${icon(symbol[key])}${label}</small><b>${feeMoney(amount)}</b></div>`;
+}
+
+function billGroupSummary({scope,name,id,count,flow,dueLabel,due,credit}){
+  const symbol={customers:'people',workers:'wrench',suppliers:'box'};
+  return `<summary class="sp-heading" data-scope="${scope}">
+    <span class="sp-who">${icon(symbol[scope])}<span><strong>${esc(name)}</strong>
+      <small>${id?esc(id.slice(0,6))+' · ':''}${count} 笔</small></span></span>
+    ${flow.map(([label,amount])=>`<span class="sp-flow"><small>${label}</small><b>${feeMoney(amount)}</b></span>`).join('')}
+    <span class="sp-balance"><small>${dueLabel}</small><b class="${due>0?'bill-outstanding':''}">${feeMoney(due)}</b>
+      ${credit?`<small class="sp-credit">待退回 ${feeMoney(credit)}</small>`:''}</span>
+  </summary>`;
 }
 
 async function billingPage(){
@@ -275,7 +292,7 @@ async function billingPage(){
   const who=customer?'客户':'师傅',selected=params.get('person_id');
   const people=await api('/billing/people?scope='+scope);
   if(selected&&!people.some(p=>p.id===selected))throw new Error('未找到该账单，请从账务对账重新选择。');
-  shell(customer?views[scope]:'工费账本','起止日期均计入，按北京时间统计。选择已结束的完整月份可保存核对结果。',`${tabs}${customer?'':feeBookTabs(true)}
+  shell(customer?views[scope]:'工费账本','起止日期均计入，按北京时间统计。选择已结束的完整月份可保存核对结果。',`<div class="bill-navigation">${tabs}${customer?'':feeBookTabs(true)}</div>
     <section class="panel"><form id="bill-period">
       ${customer?`<div class="bill-business" role="group" aria-label="业务类型">
         ${Object.entries(businesses).map(([key,label])=>`<button type="button" data-business="${key}" aria-pressed="${key===selectedBusiness}">${label}</button>`).join('')}
@@ -330,7 +347,9 @@ async function billingPage(){
       const cutoff=new Date(Date.parse(start)-86400000).toISOString().slice(0,10);
       const openingNote=start==='0001-01-01'?'查询开始日前无历史记录':
         `截至 ${cutoff} ${customer?'的未结款项':'未结清的工费'}`;
-      const cards=filtered?['due','charged_cents','applied_net','opening']:customer?['due','charged_cents','received_cents','advance']:['due','confirmed','paid','deducted'];
+      const flowKeys=customer?['charged_cents',filtered?'applied_net':'received_cents']:['confirmed','paid'];
+      const cards=['due',...flowKeys,filtered?'opening':customer?'advance':'deducted'];
+      const extraKeys=keys.filter(k=>k!=='due'&&!flowKeys.includes(k));
       const totals=Object.fromEntries(keys.map(k=>[k,data.rows.reduce((n,r)=>n+r[k],0)]));
       const rows=[...data.rows].sort((a,b)=>b.due-a.due||(data.details[b.id]?.length||0)-(data.details[a.id]?.length||0));
       const count=rows.reduce((n,r)=>n+(data.details[r.id]?.length||0),0);
@@ -338,21 +357,20 @@ async function billingPage(){
         const events=data.details[row.id]||[];
         const orders=customer?billCustomerOrders(data.orders[row.id],events,start):billFeeOrders(events);
         const link=customer?customerLink(row.id):'#work-fees?worker='+row.id;
-        return `<details class="sp-group" ${i===0?'open':''}><summary>
-          <span>${esc(row.name)} <small>· ${row.id.slice(0,6)}　${events.length} 笔</small></span>
-          <span>${filtered?labels.charged_cents+' '+feeMoney(row.charged_cents)+' · '+labels.applied_net+' '+feeMoney(row.applied_net):
-            customer?labels.charged_cents+' '+feeMoney(row.charged_cents)+' · '+labels.received_cents+' '+feeMoney(row.received_cents):
-            labels.confirmed+' '+feeMoney(row.confirmed)+' · '+labels.paid+' '+feeMoney(row.paid)}</span>
-          <b>${labels.due} ${feeMoney(row.due)}</b></summary>
-          <div class="sp-order">
-            <div class="bill-breakdown">${keys.map(k=>`<div><small>${labels[k]}</small><b>${feeMoney(row[k])}</b>${k==='opening'?`<small>${openingNote}</small>`:''}</div>`).join('')}</div>
-            <div class="section-head"><strong>逐单明细 · ${orders.length} ${customer?'组':'单'} · ${events.length} 笔</strong><div class="customer-tools"><a href="${link}">${customer?'客户详情':'工费账本'}</a>
+        return `<details class="sp-group" ${i===0?'open':''}>
+          ${billGroupSummary({scope,name:row.name,id:row.id,count:events.length,flow:flowKeys.map(k=>[labels[k],row[k]]),dueLabel:labels.due,due:row.due})}
+          <div class="bill-breakdown">
+            ${extraKeys.map(k=>`<div><small>${labels[k]}</small><b>${feeMoney(row[k])}</b>${k==='opening'?`<small>${openingNote}</small>`:''}</div>`).join('')}
+            <div class="customer-tools"><a href="${link}">${customer?'客户详情':'工费账本'}</a>
               ${!person?`<a class="button" download href="${esc(download(row.id))}">单独导出</a>`:''}</div></div>
+          <div class="sp-order">
+            <div class="sp-detail-title"><strong>逐单明细 · ${orders.length} ${customer?'组':'单'} · ${events.length} 笔</strong>
             ${customer&&orders.length?`<small>按原单归集，截至 ${end}。展开查看所选期间的记录，抵账金额按实际分配计算。</small>`:''}
+            </div>
             ${orders.join('')||'<small>所选日期内没有新记录，余额沿用之前的金额。</small>'}
           </div></details>`;
       }
-      root.innerHTML=`<section class="panel sp-summary">${cards.map(k=>`<div><small>${labels[k]}</small><b>${feeMoney(totals[k])}</b></div>`).join('')}</section>
+      root.innerHTML=`<section class="panel sp-summary">${cards.map(k=>billMetric(k,labels[k],totals[k])).join('')}</section>
         ${data.alerts?.length?`<details class="panel"><summary>所选期间工费需留意 · ${data.alerts.length} 笔</summary>
           ${data.alerts.map(a=>`<p><a href="${feeDetailLink(a.id)}">${esc(a.worker)} · ${a.day}</a>　${a.flags.join('、')}</p>`).join('')}</details>`:''}
         <section class="panel sp-list"><div class="section-head"><div><h2>${filtered?businesses[business]:customer?'客户往来':'师傅工费'} · ${rows.length} 位 · ${count} 笔</h2>
@@ -484,7 +502,7 @@ function supplierOrder(r){
     <div><strong>${esc(r.model)} × ${r.quantity} 台</strong><small>${r.day} · ${esc(r.warehouse)} · ${r.id.slice(0,8)}</small></div>
     <div><small>本单货款</small><b>${r.total==null?'待填单价':feeMoney(r.total)}</b></div>
     <div><small>已付净额</small><b>${feeMoney(r.paid)}</b></div>
-    <div class="sp-${r.status}"><small>${supplierStates[r.status]}</small><b>${missing?(!r.supplier?'缺供货商':'缺单价'):feeMoney(r.due||r.credit)}</b></div>
+    <div class="sp-${r.status}"><small>${r.status==='settled'?'还需付':supplierStates[r.status]}</small><b>${missing?(!r.supplier?'缺供货商':'缺单价'):feeMoney(r.due||r.credit)}</b></div>
     ${missing?button('price','补全资料'):r.due?button('pay','登记付款'):r.credit?button('refund','收到退款'):'<span class="sp-ok">已结清</span>'}
     </div><details><summary>单据与往来记录 · ${r.entries.length}</summary>
       <div class="sp-event"><div>进货单价 ${r.unit==null?'未登记':feeMoney(r.unit)} · ${esc(r.note||'无到货备注')}<small>入库单号 ${r.id}</small></div>
@@ -510,8 +528,8 @@ async function supplierPage(tabs){
       const filters=new URLSearchParams(query);
       const selected=filters.get('exact_supplier');
       const all=!selected&&!filters.has('start')&&!filters.has('end')&&filters.get('status')==='all';
-      const {groups,cutoff}=await api(url+query);
-      const choices=all?groups:refreshNames?(await api(url)).groups:null;
+      const [{groups,cutoff},directory]=await Promise.all([api(url+query),!all&&refreshNames?api(url):null]);
+      const choices=all?groups:directory?.groups;
       if(!root.isConnected||revision!==request)return;
       if(choices){
         const names=choices.map(g=>g.name).filter(Boolean).sort((a,b)=>a.localeCompare(b,'zh-CN'));
@@ -529,18 +547,17 @@ async function supplierPage(tabs){
       const dueLabel=cutoff?'本期入库还需付':'还需付';
       const opening=value=>`<div class="sp-opening">此前欠供货商 <b>${feeMoney(value)}</b><small>截至 ${cutoff} 的未付货款</small></div>`;
       const cards=[['due',dueLabel],['total','已登记货款'],['paid','已付净额'],['credit','待退回']];
-      root.innerHTML=`${success?'<div class="state success" role="status">已保存，以下为当前筛选结果。</div>':''}<section class="panel sp-summary">${cards.map(([k,label])=>`<div><small>${label}</small><b>${feeMoney(sum(k))}</b></div>`).join('')}</section>
+      root.innerHTML=`${success?'<div class="state success" role="status">已保存，以下为当前筛选结果。</div>':''}<section class="panel sp-summary">${cards.map(([k,label])=>billMetric(k,label,sum(k))).join('')}</section>
         <section class="panel sp-list"><div class="section-head"><h2>进货对账 · ${groups.reduce((n,g)=>n+g.orders.length,0)} 笔</h2>
           <div class="customer-tools"><a href="#business-report?view=stock">进货分析</a>
           ${groups.length?`<a download class="button" href="${download(selected)}">${selected?'导出该供货商账单':'导出 Excel'}</a>`:''}</div></div>
         ${cutoff?`<div class="sp-opening-line">${opening(sum('opening'))}<small>此前欠款按当时的有效付款和退款计算，不计入本期入库还需付。<br>对账状态只筛选本期入库单。</small></div>`:''}
         <small>已付净额已扣除退款。${sum('missing')?`${sum('missing')} 笔资料不全，缺单价的暂不计货款。`:''}</small>
         ${groups.map((g,i)=>`<details class="sp-group" ${focus?g.orders.some(r=>r.id===focus)?'open':'':i===0?'open':''}>
-          <summary><span>${esc(g.name||'未登记供货商')} <small>${g.orders.length} 笔</small></span>
-          <span>货款 ${feeMoney(g.total)} · 已付 ${feeMoney(g.paid)}</span>
-          <b>${dueLabel} ${feeMoney(g.due)}${g.credit?' · 待退回 '+feeMoney(g.credit):''}</b></summary>
+          ${billGroupSummary({scope:'suppliers',name:g.name||'未登记供货商',count:g.orders.length,
+            flow:[['货款',g.total],['已付净额',g.paid]],dueLabel,due:g.due,credit:g.credit})}
           ${cutoff||(!selected&&g.name)?`<div class="customer-tools sp-export">
-            ${cutoff?opening(g.opening):''}
+            ${cutoff?opening(g.opening):`<strong>入库明细 · ${g.orders.length} 笔</strong>`}
             ${!selected&&g.name?`<a download class="button" href="${download(g.name)}">单独导出</a>`:''}</div>`:''}
           ${!g.orders.length?'<small class="sp-order">本期没有新入库单。清空入库日期后可查看原单和最新付款情况。</small>':''}
           ${g.orders.map(supplierOrder).join('')}</details>`).join('')||'<p class="state">没有符合条件的入库单。可重置筛选，或前往 <a href="#inbound">入库登记</a>。</p>'}</section>`;

@@ -25,9 +25,10 @@
       for(const picker of pickers)if(picker.select!==select)picker.close(false);
       for(const id of ['warehouse','model']){const list=document.getElementById(id+'-choices'),button=document.getElementById(id+'-toggle');if(list){list.hidden=true;button?.setAttribute('aria-expanded','false');}}
       menu.replaceChildren();buttons=[];const list=document.createElement('div');list.className='candidate-list';
-      [...select.options].forEach((option,index)=>{
-        if(option.disabled||filter&&!option.textContent.toLocaleLowerCase().includes(filter.toLocaleLowerCase()))return;
-        const button=document.createElement('button');button.type='button';button.textContent=option.textContent;button.setAttribute('role','option');button.setAttribute('aria-selected',String(select.selectedIndex===index));button.addEventListener('click',()=>choose(index));
+      const selected=select.selectedIndex,term=filter.toLocaleLowerCase();
+      Array.prototype.forEach.call(select.options,(option,index)=>{
+        if(option.disabled||term&&!option.textContent.toLocaleLowerCase().includes(term))return;
+        const button=document.createElement('button');button.type='button';button.textContent=option.textContent;button.setAttribute('role','option');button.setAttribute('aria-selected',String(selected===index));button.addEventListener('click',()=>choose(index));
         button.addEventListener('keydown',event=>{const at=buttons.indexOf(button);if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:(at+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;buttons[next]?.focus();}if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close(true);}});
         buttons.push(button);list.append(button);
       });
@@ -36,7 +37,7 @@
     };
     trigger.addEventListener('click',()=>{if(menu.hidden)open('');else close(false);});
     trigger.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close(true);}});
-    input.addEventListener('input',()=>{const typed=input.value;select.value='';const matches=[...select.options].filter(option=>!option.disabled&&option.value&&option.textContent===input.value.trim());if(matches.length===1)select.value=matches[0].value;select.dispatchEvent(new Event('change',{bubbles:true}));input.value=typed;input.setCustomValidity(input.value&&!select.value?'请从列表选定具体选项。':'');open(input.value);});
+    input.addEventListener('input',()=>{const typed=input.value,exact=typed.trim();select.value='';const matches=Array.prototype.filter.call(select.options,option=>!option.disabled&&option.value&&option.textContent===exact);if(matches.length===1)select.value=matches[0].value;select.dispatchEvent(new Event('change',{bubbles:true}));input.value=typed;input.setCustomValidity(input.value&&!select.value?'请从列表选定具体选项。':'');open(input.value);});
     input.addEventListener('keydown',event=>{if(event.key==='ArrowDown'){event.preventDefault();if(menu.hidden)open(input.value);buttons[0]?.focus();}if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close(true);}if(event.key==='Enter'&&!menu.hidden){event.preventDefault();if(buttons.length===1)buttons[0].click();}});
     select.addEventListener('change',sync);select.addEventListener('input',sync);
     select.form?.addEventListener('reset',()=>queueMicrotask(sync));

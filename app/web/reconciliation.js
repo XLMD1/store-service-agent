@@ -13,9 +13,10 @@ async function correctionPage(params=new URLSearchParams()){
   let current=params.get('draft')?await api('/drafts/'+encodeURIComponent(params.get('draft'))):null;
   const kind=current?.kind||params.get('kind')||'inventory_correction',title=correctionNames[kind];
   if(!title)throw new Error('此草稿不属于库存更正，请从待核对列表打开。');
-  await loadCatalog();const value=current?.parameters||{};let selected=null;
+  const [documents]=await Promise.all([kind==='inventory_correction'?api('/inventory/documents'):[],loadCatalog()]);
+  const value=current?.parameters||{};let selected=null;
   if(kind==='inventory_correction'){
-    const documents=await api('/inventory/documents'),id=value.document_id||params.get('document');
+    const id=value.document_id||params.get('document');
     selected=documents.find(row=>row.id===id);
     if(id&&!selected)throw new Error('未找到可更正原单，请重新选定。');
     if(!selected){
@@ -64,7 +65,7 @@ function purchaseTotals(result,query){
 
 async function statisticsPage(inReport=false){
   const costs=!isMockMode()&&hasPermission('inventory.purchase');
-  await loadCatalog();shell(inReport?'经营报表':'进货统计','按北京时间发生日期统计有效入库，不重复累计更正记录',`${inReport?stockReportTabs(true):''}<section class="panel"><h2>选择统计范围</h2><form id="statistics-form" class="fields"><div class="grid two">${field('发生日期起','start','','required','date')}${field('发生日期止','end','','required','date')}</div><div class="grid two">${select('库房（可留空）','warehouse_id',state.warehouses)}${select('型号（可留空）','model_id',state.models)}</div><div class="grid two">${costs?field('供货方（选填）','supplier','','maxlength="100" placeholder="输入名称或关键词"'):''}<label class="field"><span>分组方式</span><select name="group_by"><option value="date">按发生日期</option><option value="warehouse">按库房</option><option value="model">按型号</option>${costs?'<option value="supplier">按供货方</option>':''}</select></label></div><p class="muted">包含起止日期。原有库存、盘点、出库和提货不计进货；数量更正反映在原入库单有效量。</p><button class="primary">查询进货</button></form></section><div id="statistics-results" class="grid"><section class="panel state">选择日期后查询已登记的有效进货。</section></div>`,'',true);
+  await loadCatalog();shell(inReport?'经营报表':'进货统计','按北京时间发生日期统计有效入库，不重复累计更正记录',`${inReport?stockReportTabs(true):''}<section class="panel"><h2>选择统计范围</h2><form id="statistics-form" class="fields"><div class="grid two">${field('发生日期起','start','','required','date')}${field('发生日期止','end','','required','date')}</div><div class="grid two">${select('库房（可留空）','warehouse_id',state.warehouses)}${select('型号（可留空）','model_id',state.models)}</div><div class="grid two">${costs?field('供货方（选填）','supplier','','maxlength="100" placeholder="输入名称或关键词"'):''}<label class="field"><span>分组方式</span><select name="group_by"><option value="date">按发生日期</option><option value="warehouse">按库房</option><option value="model">按型号</option>${costs?'<option value="supplier">按供货方</option>':''}</select></label></div><p class="muted">包含起止日期。原有库存、盘点、出库和提货不计进货；数量更正反映在原入库单有效量。</p><button class="primary">查询进货</button></form></section><div id="statistics-results" class="grid"><section class="panel"><div class="empty-records">${icon('spot-stock')}<strong>选择日期后查询已登记的有效进货。</strong></div></section></div>`,'',true);
   const form=$('#statistics-form'),panel=$('#statistics-results');
   if(inReport){
     const today=new Date(Date.now()+28800000).toISOString().slice(0,10);

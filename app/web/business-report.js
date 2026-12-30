@@ -32,9 +32,7 @@ function stockTrendMarkup(current,empty,home=false){
     <small>点击图表查看明细${current.coverage==='partial'?' · 仅显示已覆盖的数据':''}</small>`}`;
 }
 function renderHomeTrend(chart,{current,details}){
-  const noActivity=details.trend.every(r=>r.inbound===0&&r.total_out===0);
-  chart.innerHTML=stockTrendMarkup(current,null,true)+
-    (noActivity?'<small> · 暂无进出库记录</small>':'')+reportDialog();
+  chart.innerHTML=stockTrendMarkup(current,null,true)+reportDialog();
   bindStockTrend(chart,current,details);
 }
 function bindStockTrend(panel,current,details){
@@ -92,7 +90,8 @@ function bindStockTrend(panel,current,details){
     const line=panel.dataset.trendType==='line';
     types.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.chart===(line?'line':'bar'))));
     const stride=Math.max(1,Math.ceil(rows.length*60/Math.max(1,width-36)));
-    chart.innerHTML=`<div class="br-axis"><small>${max}</small><small>0</small></div>`+rows.map((r,i)=>{
+    const empty=rows.every(r=>!r.inbound&&!r.total_out)?'<small class="br-empty">暂无进出库记录</small>':'';
+    chart.innerHTML=`${empty}<div class="br-axis"><small>${max}</small><small>0</small></div>`+rows.map((r,i)=>{
       const title=`${span(r)} 入库 ${r.inbound} 出库 ${r.total_out}${current.coverage==='partial'?'（仅已覆盖数据）':''}`;
       const bar=n=>`<i style="height:${100*n/max}%"></i>`;
       const segment=key=>{
@@ -102,7 +101,7 @@ function bindStockTrend(panel,current,details){
           ${next?`<line x1="50" y1="${y}" x2="150" y2="${100-100*next[key]/max}" vector-effect="non-scaling-stroke"/>`:''}</svg>
           <span class="br-dot ${key}" style="top:${y}%"></span>`;
       };
-      return `<button data-day="${i}" aria-label="${title}" title="${title}">
+      return `<button data-day="${i}" aria-label="${title}">
         ${stride===1?`<span class="br-values">${r.inbound}<em>/</em><b>${r.total_out}</b></span>`:''}
         <span class="br-bars">${line?segment('inbound')+segment('total_out'):bar(r.inbound)+bar(r.total_out)}</span>
         <span>${i%stride===Math.floor(stride/2)?r.start.slice(5).replace('-','/') :''}</span></button>`;
@@ -120,7 +119,11 @@ function bindStockTrend(panel,current,details){
   pan.firstElementChild.onclick=()=>{start--;draw();};
   pan.lastElementChild.onclick=()=>{start++;draw();};
   draw();
-  new ResizeObserver(()=>{
+  new ResizeObserver((_,observer)=>{
+    if(!chart.isConnected){
+      observer.disconnect();
+      return;
+    }
     if(chart.clientWidth===width)return;
     width=chart.clientWidth;
     draw();
@@ -203,7 +206,7 @@ async function businessReportPage(params){
   };
   const metric=key=>`<button class="br-stat" data-key="${key}" ${current.metrics[key]==null?'disabled':''}>
     <span>${labels[key]}</span><strong>${fmt(key,current.metrics[key])}</strong>
-    <small>上期 ${fmt(key,previous.metrics[key])}</small><small>${change(key)}</small></button>`;
+    <small>上期 ${fmt(key,previous.metrics[key])}</small><small class="br-change">${change(key)}</small></button>`;
   const group=(title,keys,tip)=>`<section class="panel"><h2>${title}</h2><div class="br-group">${keys.map(metric).join('')}</div><small>${tip}</small></section>`;
   const coverage={partial:'仅统计已登记库存的部分时段或库房型号',uninitialized:'尚未登记初始库存',before_t0:'早于开始记录时间'};
   const stock=snapshot.inventory;
@@ -211,8 +214,9 @@ async function businessReportPage(params){
     <span>${esc(r.name)}</span><b>${kind==='model'?r.quantity+' 件':r.jobs+' 单 · '+money(r.confirmed_cents)}</b>
     <i style="width:${100*(r.quantity||r.jobs)/(items[0].quantity||items[0].jobs)}%"></i></button>`).join('')||'<p>本期暂无记录</p>';
   panel.innerHTML=`
-    <div class="br-now panel"><b>当前库存与待付</b><button data-key="balances" ${stock?'':'disabled'}>${stock?`在库 ${stock.on_hand}　预留 ${stock.reserved}　可售 ${stock.available}`:'尚未登记初始库存'}</button>
-    <button data-key="outstanding">全部待付　${money(snapshot.payable_cents)}</button></div>
+    <div class="br-grid br-intro">
+    <div class="br-now panel"><b>当前库存与待付</b><button data-key="balances" ${stock?'':'disabled'}>${stock?`<span>在库 <strong>${stock.on_hand}</strong></span><span>预留 <strong>${stock.reserved}</strong></span><span>可售 <strong>${stock.available}</strong></span>`:'尚未登记初始库存'}</button>
+    <button data-key="outstanding">${icon('wallet')}全部待付 <strong>${money(snapshot.payable_cents)}</strong>${icon('chevron')}</button></div>
     <section class="panel br-analysis">
       <div class="br-heading"><h2>经营分析</h2><button type="button" id="br-summary">AI 解读本期</button></div>
       <form id="br-ask"><input aria-label="询问业务变化" maxlength="200" required autocomplete="off" placeholder="例如：本月哪个型号出库最多？"><button class="primary">提问</button></form>
@@ -220,8 +224,14 @@ async function businessReportPage(params){
       <div id="br-answer" aria-live="polite"></div>
       <div id="br-follow" hidden><span></span><button type="button">清空追问</button></div>
     </section>
+    </div>
+    <div class="br-grid">
     ${data.sales?`<section class="panel sale-stats"><h2>已记应收货款</h2><div><span>库存商品<b>${money(data.sales.inventory)}</b></span><span>临时配件<b>${money(data.sales.parts)}</b></span><span>销售合计<b>${money(data.sales.total)}</b></span></div><small>按交付日统计已确认货款，含本单优惠，未扣后续减免，未计入留货报价。</small></section>`:''}
-    <h2>工单进度</h2><p>接单 ${d.tickets.received} 单　派工 ${d.tickets.dispatches} 次　完工 ${d.tickets.completed} 单</p><small>按操作日统计，剔除作废档案。多人同行算一次派工，安装和维修工作量按申报工作日统计。</small>
+    <section class="panel sale-stats br-jobs"><h2>工单进度</h2>
+      <div><span>接单 <b>${d.tickets.received} 单</b></span><span>派工 <b>${d.tickets.dispatches} 次</b></span><span>完工 <b>${d.tickets.completed} 单</b></span></div>
+      <small>完工按实际完工日统计，未填写的沿用确认日。接单和派工按操作日统计，多人同行算一次派工。工作量按申报工作日统计，剔除作废档案。</small>
+    </section>
+    </div>
     <div class="br-heading"><h2>本期概览</h2><small>点击指标查看本期明细</small></div>
     ${group('库存 · 件',['inbound','total_out','outbound','pickup','net'],(coverage[current.coverage]||'总出库含预留提货')+'。净增不含盘点调整。')}
     <div class="br-grid">

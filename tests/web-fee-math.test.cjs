@@ -10,6 +10,15 @@ vm.runInContext(fs.readFileSync(require.resolve('../app/web/work-fees.js'),'utf8
 const report={items:[{name:'基础工费',quantity:2,amount_cents:60000},
   {name:'上门费',quantity:1,amount_cents:5000},{name:'高空作业费',quantity:1,amount_cents:10000}]};
 
+test('金额展示分组并保留两位小数，表单仍按原始小数解析为分',()=>{
+  const display=vm.runInContext('feeMoney',context);
+  assert.equal(display(null),'—');
+  assert.equal(display(0),'¥0.00');
+  assert.equal(display(1234567),'¥12,345.67');
+  assert.equal(context.feeCents('12345.67'),1234567);
+  assert.throws(()=>context.feeCents('12,345.67'));
+});
+
 test('基础工费和附加费按分项合计，不再乘数量，自扣仅抵一次',()=>{
   const pending=context.claimBreakdown({state:'review',report:{...report,pending_deduction:{amount_cents:20000}}});
   assert.ok(pending.includes('¥600.00 + ¥50.00 + ¥100.00 − ¥200.00 = ¥550.00'));

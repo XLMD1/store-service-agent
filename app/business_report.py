@@ -12,6 +12,7 @@ from app.auth.router import current_user, database
 from app.auth.service import identity, now
 from app.catalog.models import ProductModel, Warehouse
 from app.inventory.models import InventoryAccount as Account, InventoryDocument as Document
+from app.service_records.completion import completion_date
 from app.service_records.models import ServiceRecord, Ticket
 from app.billing import customer_balances, customer_rows, customer_metrics
 from app.work_fees.models import WorkerFee as Fee, WorkOrder
@@ -128,18 +129,30 @@ def snapshot(db):
             'payable_cents': outstanding_amount(db)}
 
 
-def breakdown(db, start, end):
+def stock_breakdown(db, start, end):
     # Keep contact details, free text and settlement evidence out of the report.
     day = func.coalesce(Document.occurred_date, local_day(Document.occurred_at))
     accounts = select(Warehouse.name.label('warehouse'), ProductModel.name.label('model'),
                       Account.model_id).select_from(Account).join(Warehouse).join(ProductModel)
-    balances = db.execute(accounts.add_columns(
-        Account.on_hand, Account.reserved, (Account.on_hand - Account.reserved).label('available')
-    ).order_by(Warehouse.name, ProductModel.name)).mappings().all()
     stock = db.execute(accounts.join(Document, Document.account_id == Account.id).add_columns(
         Document.id, day.label('day'), Document.kind, Document.effective_quantity.label('quantity')
     ).where(Document.kind.in_(['inbound', 'outbound', 'pickup']), day.between(start, end))
         .order_by(day.desc(), Document.id)).mappings().all()
+    days = (end - start).days + 1
+    step = ceil(days / 31)
+    trend = [{'start': start + i * DAY, 'end': start + min(days - 1, i + step - 1) * DAY,
+              'inbound': 0, 'total_out': 0} for i in range(0, days, step)]
+    for row in stock:
+        incoming = row.kind == 'inbound'
+        trend[(row.day - start).days // step]['inbound' if incoming else 'total_out'] += row.quantity
+    return accounts, stock, trend
+
+
+def breakdown(db, start, end):
+    accounts, stock, trend = stock_breakdown(db, start, end)
+    balances = db.execute(accounts.add_columns(
+        Account.on_hand, Account.reserved, (Account.on_hand - Account.reserved).label('available')
+    ).order_by(Warehouse.name, ProductModel.name)).mappings().all()
     archived, serviced, imprecise = service_dates(start, end)
     records = db.execute(select(
         ServiceRecord.id, ServiceRecord.contact_id, ServiceRecord.fields['model'].astext.label('model'),
@@ -156,25 +169,21 @@ def breakdown(db, start, end):
             worker['jobs'] += 1
             worker['confirmed_cents'] += row['confirmed_cents'] or 0
 
-    days = (end - start).days + 1
-    step = ceil(days / 31)
-    trend = [{'start': start + i * DAY, 'end': start + min(days - 1, i + step - 1) * DAY,
-              'inbound': 0, 'total_out': 0} for i in range(0, days, step)]
     models = {}
     for row in stock:
-        incoming = row.kind == 'inbound'
-        trend[(row.day - start).days // step]['inbound' if incoming else 'total_out'] += row.quantity
-        if not incoming and row.quantity:
+        if row.kind != 'inbound' and row.quantity:
             model = models.setdefault(row.model_id, {'id': row.model_id, 'name': row.model, 'quantity': 0})
             model['quantity'] += row.quantity
     tickets = {'received': 0, 'dispatches': 0, 'completed': 0}
     for created, events in db.execute(select(Ticket.created_at, Ticket.events).join(
             ServiceRecord, ServiceRecord.id == Ticket.record_id).where(ServiceRecord.voided.is_(False))):
         tickets['received'] += start <= created.astimezone(ZONE).date() <= end
+        completed_on, _ = completion_date(events)
+        if completed_on and start <= completed_on <= end:
+            tickets['completed'] += 1
         for event in events:
-            if start <= datetime.fromisoformat(event['at']).astimezone(ZONE).date() <= end:
-                tickets['dispatches'] += event['action'] == 'scheduled'
-                tickets['completed'] += event['action'] == 'done'
+            if event['action']=='scheduled' and start <= datetime.fromisoformat(event['at']).astimezone(ZONE).date() <= end:
+                tickets['dispatches'] += 1
     return {'tickets': tickets, 'stock': stock, 'records': records, 'balances': balances, 'trend': trend,
             'customer_balances':list(customer_balances(db,end)),
             'bills': customer_rows(db,start,end),
@@ -191,7 +200,7 @@ def report_session(db=Depends(database, scope='function')):
 
 @router.get('/api/reports/business')
 def business_report(period: Period = 'today', start: date | None = None, end: date | None = None,
-                    details: bool = False,
+                    details: bool = False, trend_only: bool = False,
                     db=Depends(report_session, scope='function'), user=Depends(current_user)):
     if 'owner' not in identity(db, user)['roles']:
         raise HTTPException(403, 'Owner required')
@@ -200,6 +209,13 @@ def business_report(period: Period = 'today', start: date | None = None, end: da
     current, previous = periods(period, today, start, end)
     combinations = (db.scalar(select(func.count()).select_from(Warehouse)) *
                     db.scalar(select(func.count()).select_from(ProductModel)))
+    if trend_only:
+        first, last = current
+        coverage, stock = inventory(db, first, last, combinations)
+        _, documents, trend = stock_breakdown(db, first, last)
+        return {'current': {'start': first, 'end': last, 'days': (last - first).days + 1,
+                            'coverage': coverage, 'metrics': stock},
+                'details': {'stock': documents, 'trend': trend}}
     result = {'queried_at': stamp, 'snapshot': snapshot(db), 'changes': {}}
     for key, (first, last) in [('current', current), ('previous', previous)]:
         coverage, stock = inventory(db, first, last, combinations)

@@ -240,7 +240,8 @@ def test_ticket_unfinished_and_direct_finish(application):
             assert detail['events'][-1]['action'] == 'done'
 
 
-def test_ticket_flow(application):
+def test_ticket_flow(application, monkeypatch):
+    from datetime import datetime
     with TestClient(application) as owner, TestClient(application) as worker, TestClient(application) as other:
         login(owner)
         a = technician(owner, worker, 'worker1')
@@ -257,11 +258,23 @@ def test_ticket_flow(application):
         change = ticket + '/change'
         assert not worker.get(URL).json()['items']
         assert worker.get(ticket).status_code == 404
+        related = URL+'?related_to='+first.json()['id']
+        assert owner.get(URL+'?summary=todo').json() == {'count': 1, 'followup': 0}
+        assert not worker.get(related).json()['items']
+        assert not worker.get(URL+'?summary=devices').json()['items']
+        item, = owner.get(related).json()['items']
+        assert owner.get(URL+'?summary=devices').json()['items'] == [
+            {'contact_id': item['contact_id'], 'device': '厨房'}]
+        assert owner.get(URL+'?contact_id='+item['contact_id']).json()['items'] == [item]
+        assert owner.get(URL+'?ticket_id='+item['id']).json()['items'] == [item]
         job = dict(confirmed=True, request_id=str(uuid4()), action='scheduled', day='2026-11-11',
                    workers=[a,b], location='样例花园12号', version=1)
         assert send(owner, change, **job).status_code == 200
         assert send(owner, change, **job).status_code == 200
         assert len(owner.get(ticket).json()['fees']) == 2
+        assert worker.get(URL+'?summary=todo').json() == {'count': 1, 'followup': 0}
+        assert owner.get(URL+'?summary=todo').json() == {'count': 0, 'followup': 0}
+        assert worker.get(related).json() == worker.get(URL).json()
         assert owner.get(URL).json()['items'][0]['visits'] == 1
         assert len(worker.get(ticket).json()['fees']) == 1
         source_id = owner.get(ticket).json()['source_id']
@@ -282,7 +295,11 @@ def test_ticket_flow(application):
         assert act(worker, 5, 'result') == 200
         fee_id = worker.get(ticket).json()['fees'][0]['id']
         assert worker.get(BASE+'/'+fee_id).json()['feedback'] == '样例结果'
-        assert act(owner, 6, 'done', day='2026-11-15') == 200
+        assert owner.get(URL).json()['items'][0]['completed_on'] is None
+        with monkeypatch.context() as clock:
+            clock.setattr('app.service_records.tickets.now', lambda: datetime.fromisoformat('2026-11-12T16:01:00+00:00'))
+            assert act(owner, 6, 'done', day='2026-11-15') == 200
+        assert worker.get(URL).json()['items'][0]['completed_on'] == '2026-11-13'
         assert owner.get(URL).json()['items'][0]['callback'] == '2026-11-15'
         assert worker.get(URL).json()['items'][0]['callback'] is None
         visits = owner.get(URL).json()['items'][0]['calendar_visits']
@@ -300,6 +317,8 @@ def test_ticket_flow(application):
         item = owner.get(URL).json()['items'][0]
         assert item['device'] == '样例结果'
         assert item['state']=='done' and not item['callback']
+        assert item['completed_on']=='2026-11-13'
+        assert item['completion_estimated']
         assert item['visits'] == 2
         history = owner.get('/api/service-records/contacts/'+item['contact_id']).json()
         assert history['items'][0]['latest_result']=='样例结果'
@@ -315,6 +334,92 @@ def test_ticket_flow(application):
         assert fee['state']=='assigned'
         assert worker.put(BASE+'/'+fee['id']+'/report',headers=csrf(worker),json={
             'version':fee['version'],'operation_id':str(uuid4()),'report':REPORT}).status_code == 200
+
+
+def test_completion_review(application):
+    with TestClient(application) as owner, TestClient(application) as worker:
+        login(owner)
+        uid = technician(owner, worker, 'dateworker')
+        key = send(owner, URL, confirmed=True, request_id=str(uuid4()), create_new=True,
+                   address='日期样例', problem='样例维修').json()['id']
+        path = URL + '/' + key
+
+        def change(client, version, action, **values):
+            values.setdefault('request_id', str(uuid4()))
+            return send(client, path+'/change', confirmed=True, version=version, action=action, **values)
+
+
+        def check(phase, pending, returned):
+            for client, expected in ((owner, pending), (worker, returned)):
+                assert client.get(URL+'?summary=todo').json()['followup'] == expected
+                assert client.get(URL).json()['items'][0]['state'] == phase
+
+        assert change(owner, 1, 'scheduled', workers=[uid], day='2025-11-01', location='日期样例').is_success
+        report = dict(request_id=str(uuid4()), completed_on='2025-11-02', note='完成')
+        assert change(worker, 2, 'result', **report).is_success
+        assert change(worker, 2, 'result', **report).is_success
+        check('result', 1, 0)
+        assert change(worker, 3, 'result', note='重复提交').status_code == 409
+        assert change(worker, 3, 'returned', note='退回').status_code == 403
+        assert change(owner, 3, 'returned').status_code == 422
+        assert change(owner, 3, 'device', note='样例标识').is_success
+        check('result', 1, 0)
+        assert change(owner, 4, 'returned', note='补充配件名称').is_success
+        check('returned', 0, 1)
+        assert worker.get(path).json()['events'][-1]['note'] == '补充配件名称'
+        assert change(worker, 5, 'result', note='更换水管', completed_on='2025-11-02').is_success
+        check('result', 1, 0)
+        assert change(owner, 6, 'done', note='更换水管', completed_on='2025-11-02').is_success
+        check('done', 0, 0)
+
+
+def test_actual_completion_and_correction(application):
+    with TestClient(application) as owner, TestClient(application) as worker:
+        login(owner)
+        uid = technician(owner, worker, 'dateworker')
+        key = send(owner, URL, confirmed=True, request_id=str(uuid4()), create_new=True,
+                   address='日期样例', problem='样例维修').json()['id']
+        path = URL + '/' + key
+
+        def change(client, version, action, **values):
+            values.setdefault('request_id', str(uuid4()))
+            return send(client, path+'/change', confirmed=True, version=version, action=action, **values)
+
+        def count(day):
+            return owner.get('/api/reports/business', params=dict(period='custom', start=day, end=day,
+                             details=True)).json()['details']['tickets']['completed']
+
+        assert change(owner, 1, 'scheduled', workers=[uid], day='2025-11-01', location='日期样例').is_success
+        assert change(worker, 2, 'result', completed_on='2099-01-01', note='完成').status_code == 422
+        assert change(worker, 2, 'result', completed_on='2025-11-02', note='完成').is_success
+        assert owner.get(path).json()['events'][-1]['completed_on']=='2025-11-02'
+        assert count('2025-11-02') == 0
+        assert change(owner, 3, 'done', completed_on='2025-11-02', note='确认', day='2025-11-05').is_success
+        assert count('2025-11-02') == 1
+        original = owner.get(path).json()['events'][-1]
+        assert original['day']=='2025-11-05'
+        fee = worker.get(BASE).json()['items'][0]
+        assert worker.get(BASE+'/'+fee['id']).json()['claim']['completed_on']=='2025-11-02'
+        assert worker.put(BASE+'/'+fee['id']+'/report',headers=csrf(worker),json={
+            'version':fee['version'],'operation_id':str(uuid4()),'report':dict(REPORT,worked_on='2025-11-02')}).is_success
+        correction = dict(completed_on='2025-11-03', note='核对师傅工作记录',request_id=str(uuid4()))
+        assert change(worker, 4, 'correct_completion', **correction).status_code == 403
+        assert change(owner, 4, 'correct_completion', completed_on='2025-11-03').status_code == 422
+        for _ in range(2):
+            assert change(owner, 4, 'correct_completion', **correction).is_success
+        assert count('2025-11-02') == 0 and count('2025-11-03') == 1
+        assert owner.get(path).json()['events'][-2]==original
+        assert owner.get(URL).json()['items'][0]['completed_on']=='2025-11-03'
+        assert worker.get(BASE+'/'+fee['id']).json()['worked_on']=='2025-11-02'
+        submitted = owner.get(BASE+'/'+fee['id']).json()
+        approved = decide(owner, submitted, 'approve', amount_cents=6000)
+        assert approved.is_success
+        paid = decide(owner, approved.json(), 'paid', occurred_on='2025-11-04', note='样例已结清')
+        assert paid.is_success
+        settled = owner.get(BASE+'/'+fee['id']).json()
+        assert change(owner, 5, 'correct_completion', completed_on='2025-11-01', note='复核').is_success
+        assert owner.get(BASE+'/'+fee['id']).json()==settled
+        assert count('2025-11-03') == 0 and count('2025-11-01') == 1
 
 
 def test_ticket_ai_is_preview_only(application, monkeypatch):
@@ -352,6 +457,14 @@ def test_address_selection_and_device_history(application):
         assert len(rows) == 3
         assert {t['device'] for t in rows if t['contact_id'] == contact} == {'厨房', '阳台'}
         assert len({t['contact_id'] for t in rows}) == 2
+        same = [t for t in rows if t['contact_id'] == contact]
+        assert owner.get(URL+'?related_to='+same[0]['id']).json()['items'] == same
+        assert owner.get(URL+'?contact_id='+contact).json()['items'] == same
+        from app.service_records.models import ServiceRecord
+        with application.state.sessions.begin() as db:
+            db.get(ServiceRecord, same[0]['record_id']).voided = True
+        assert owner.get(URL+'?summary=todo').json()['count'] == 2
+        assert len(owner.get(URL+'?summary=devices').json()['items']) == 2
 
 
 def test_draft_rejects_invented_terms_and_ambiguous_fields(application, monkeypatch):
@@ -361,6 +474,69 @@ def test_draft_rejects_invented_terms_and_ambiguous_fields(application, monkeypa
         login(owner)
         r = send(owner, URL+'/draft', text='13800001111，13800002222，今天或明天，壁挂炉报错 E3 E4').json()
         assert r == {'fields': {'problem': '壁挂炉 · 报错'}, 'source': 'local'}
+
+
+def test_combined_fee_review(application):
+    with TestClient(application) as owner, TestClient(application) as worker:
+        login(owner)
+        wid = technician(owner, worker, 'worker1')
+        ticket = send(owner, URL, confirmed=True, request_id=str(uuid4()), create_new=True,
+                      kind='installation', address='样例花园', problem='安装').json()['id']
+        day = owner.get(URL).json()['today']
+        path = URL+'/'+ticket+'/change'
+        assert send(owner, path, confirmed=True, version=1, request_id=str(uuid4()), action='scheduled',
+                    workers=[wid], location='样例花园', day=day).status_code == 200
+        assert worker.get(BASE+'/overview').json()['jobs'][0]['ticket_id'] == ticket
+        data = dict(confirmed=True, request_id=str(uuid4()), action='result', version=2,
+                    note=REPORT['result'], report=REPORT | {'worked_on': day})
+        assert send(worker, path, **(data | {'note':'冲突'})).status_code == 422
+        fee_id = worker.get(URL+'/'+ticket).json()['fees'][0]['id']
+        data['completed_on'] = day
+        data['report']['pending_deduction'] = dict(amount_cents=2000, occurred_on=day)
+        for _ in range(2):
+            assert send(worker, path, **data).is_success
+        assert worker.get(BASE+'/'+fee_id).json()['state'] == 'assigned'
+        assert owner.get(URL+'/'+ticket).json()['pending_report']['items'] == REPORT['items']
+        assert send(owner, path, confirmed=True, request_id=str(uuid4()), action='returned',
+                    version=3, note='请核对金额').is_success
+        data.update(version=4, request_id=str(uuid4()))
+        data['report']['items'] = [dict(name='安装', quantity=1, amount_cents=8000)]
+        assert send(worker, path, **data).is_success
+        done = dict(confirmed=True, request_id=str(uuid4()), action='done', completed_on=day,
+                    version=5, note='安装完成')
+        for _ in range(2):
+            assert send(owner, path, **done).is_success
+        fee = worker.get(BASE+'/'+fee_id).json()
+        assert fee['state']=='review' and fee['claimed_cents']==8000 and fee['version']==2
+        assert fee['report']['pending_deduction']['amount_cents']==2000
+        assert owner.get(BASE+'?state=review').json()['claim_summary']['count']==1
+        assert worker.get(BASE+'/overview').json()['assigned']==0
+        stale = dict(operation_id=str(uuid4()), version=1, report=data['report'])
+        assert worker.put(BASE+'/'+fee_id+'/report', headers=csrf(worker), json=stale).status_code == 409
+
+
+def test_combined_fee_shared_assignment(application):
+    with TestClient(application) as owner, TestClient(application) as worker, TestClient(application) as other:
+        login(owner)
+        workers = [technician(owner, worker, 'worker1'), technician(owner, other, 'worker2')]
+        ticket = send(owner, URL, confirmed=True, request_id=str(uuid4()), create_new=True,
+                      address='样例花园', problem='维修').json()['id']
+        path = URL+'/'+ticket
+
+        def change(client, version, action, **values):
+            return send(client, path+'/change', confirmed=True, version=version, action=action,
+                        request_id=str(uuid4()), **values)
+
+        assert change(owner, 1, 'scheduled', workers=workers, location='样例花园', day='2025-01-01').is_success
+        report = REPORT | {'worked_on':'2025-01-02'}
+        assert change(worker, 2, 'result', completed_on='2025-01-01', note=report['result'], report=report).status_code == 422
+        assert change(worker, 2, 'result', completed_on='2025-01-02', note=report['result'], report=report).is_success
+        assert other.get(path).json()['pending_report'] is None
+        assert change(other, 3, 'result', completed_on='2025-01-02', note=report['result'], report=report).status_code == 409
+        assert change(owner, 3, 'done', completed_on='2025-01-01', note='样例确认').is_success
+        fee = worker.get(BASE).json()['items'][0]
+        assert fee['worked_on']=='2025-01-01' and fee['state']=='review'
+        assert other.get(BASE+'/overview').json()['assigned']==1
 
 
 def test_installation_feedback(application):

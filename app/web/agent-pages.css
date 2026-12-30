@@ -338,7 +338,11 @@
 .activity-info small{color:var(--muted);font-size:13px}
 .activity-clock{padding-right:10px;margin-right:10px;border-right:1px solid #cad8d8;font-variant-numeric:tabular-nums}
 .activity-info strong{font-variant-numeric:tabular-nums;color:var(--primary-hover)}
-.activity-empty,#agent-day-tasks>.muted,.task-center>p.muted{text-align:center;color:var(--muted);padding:36px 12px;line-height:2;background:#f5f8f9;border-radius:12px}
+@media screen and (min-width:1000px){
+  .store-shell[data-view=desktop] .task-filters{display:flex;align-items:center;flex-wrap:wrap;gap:0 28px}
+  .task-filters .workbench-modes::before{content:attr(aria-label);align-self:center;font-size:14px;color:var(--muted);margin-right:4px}
+  .store-shell[data-view=desktop] #agent-day-tasks .empty-records{min-height:270px}
+}
 .workspace[data-view=mobile] .activity-layout{grid-template-columns:minmax(0,1fr)}
 @media(max-width:850px){
   .activity-layout{grid-template-columns:minmax(0,1fr);gap:12px}
@@ -362,4 +366,87 @@
   #activity-toggle{display:inline-flex;align-items:center;gap:6px;margin-right:auto}
   .activity-shortcuts small{display:none}
   .activity-shortcuts button{padding:6px 10px;min-height:44px}
+}
+
+@media screen and (min-width:1000px){
+  .store-shell[data-view=desktop] .board .service-shortcuts{display:flex;flex-direction:column}
+  .store-shell[data-view=desktop] .board .shortcut-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;flex:1
+  }
+  .store-shell[data-view=desktop] .board .shortcut-grid a{
+    flex-direction:row;justify-content:flex-start;padding:10px clamp(10px,1.4vw,22px);gap:clamp(8px,1vw,16px);
+    font-size:15px;border-radius:12px
+  }
+  .store-shell[data-view=desktop] .board .shortcut-grid a::after{
+    content:"";margin-left:auto;width:6px;height:6px;transform:rotate(-45deg);border-right:1.5px solid currentColor;
+    border-bottom:1.5px solid currentColor;opacity:.55
+  }
+  .store-shell[data-view=desktop] .board .shortcut-grid .icon{flex:none}
+  .store-shell[data-view=desktop] .board .daily-empty{background:var(--wash);border-radius:12px;gap:8px}
+  .board .daily-empty .icon{width:100px;height:78px;padding:0;background:none;stroke:none}
+  .store-shell[data-view=desktop] #daily-main:has(.daily-empty){display:flex;flex-direction:column}
+  .store-shell[data-view=desktop] #daily-main .daily-empty{flex:1}
+  .store-shell[data-view=desktop] .activity-info{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  .activity-info>span{grid-area:2/1}
+  .activity-info>small{grid-area:1/2;text-align:right}
+  .activity-info>strong{grid-area:2/2;text-align:right}
+  .activity-row{padding:12px 14px;align-items:center}
+}
+@media screen and (min-width:1000px) and (max-width:1130px){
+  .store-shell[data-view=desktop] .board .shortcut-grid a{gap:8px;padding-inline:9px}
+  .store-shell[data-view=desktop] .board .shortcut-grid a::after{display:none}
+}
+@media screen and (min-width:1000px) and (min-height:780px){
+  .store-shell[data-view=desktop] .activity-calendar{position:sticky;top:calc(var(--bar-height) + 16px)}
+}
+.activity-totals{list-style:none;display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0;padding:10px 14px;background:var(--wash);border-radius:10px}
+.activity-totals li{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:14px}
+.activity-totals li::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--primary)}
+.activity-totals li[data-category=ticket]::before{background:#386cbe}
+.activity-totals li[data-category=bill]::before{background:#c27119}
+.activity-totals li[data-category=fee]::before{background:#7854bf}
+.activity-totals b{color:var(--text);font-variant-numeric:tabular-nums}
+#activity-list .empty-records{margin-top:14px}
+
+/* 业务记录的时间线沿着图标排列，金额与时间各自对齐。 */
+#activity-list .activity-row{position:relative;background:white;column-gap:16px}
+#activity-list .activity-row+.activity-row::before{
+  content:"";position:absolute;left:34px;top:-11px;height:10px;border-left:2px solid #c7dedb
+}
+#activity-list .activity-row:is(:hover,:focus-visible){background:var(--row-hover)}
+.activity-info b{font-size:16px;line-height:1.45}
+.activity-info strong,.recent-entry strong{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.activity-info strong{font-size:17px}
+.activity-row[data-category=fee] strong,.recent-entry[data-category=fee] strong{color:var(--tone-fee)}
+.activity-clock{font-variant-numeric:tabular-nums;color:var(--text);font-weight:600}
+#daily-stats a{position:relative;overflow:hidden}
+#daily-stats a::before{
+  content:"";position:absolute;left:0;bottom:0;height:3px;width:100%;
+  background:linear-gradient(90deg,var(--accent),transparent 82%);opacity:.38
+}
+#daily-stats strong{letter-spacing:-.02em}
+#daily-stats a:nth-child(4) strong{color:var(--tone-fee)}
+#daily-stats a:has(.long-amount) .icon{position:absolute;display:block;top:12px;right:16px;width:36px;height:28px;grid-area:auto}
+.board .shortcut-grid a:is(:hover,:focus-visible){border-color:#87c8bf;background:var(--row-hover);color:var(--primary-hover)}
+#daily-next .daily-row b.has-todo{color:var(--tone-warn);background:var(--tone-warn-soft)}
+#daily-next .daily-row:has(.has-todo){font-weight:650}
+.board .recent-entry,.board .daily-row{border-radius:8px;padding-inline:6px}
+@media(min-width:1000px){
+  .store-shell[data-view=desktop] .activity-info{gap:4px 20px}
+  .store-shell[data-view=desktop] .activity-info>span{color:#465c68}
+  #daily-stats .panel{min-height:142px}
+}
+@media(max-width:850px){
+  #activity-list .activity-row{column-gap:10px}
+  #activity-list .activity-row+.activity-row::before{left:24px}
+  .recent-entry strong{white-space:normal}
+  .activity-info b,.activity-info strong{font-size:15px}
+  #daily-stats a:has(.long-amount) .icon{right:10px;top:9px;width:28px;height:22px}
+}
+@media(prefers-reduced-motion:no-preference) and (hover:hover){
+  .board .shortcut-grid a,#daily-stats a,.board .recent-entry,.board .daily-row{
+    transition:background-color .15s,border-color .15s,box-shadow .15s
+  }
+  .board .shortcut-grid a::after{transition:translate .15s}
+  .board .shortcut-grid a:hover::after{translate:3px}
 }
