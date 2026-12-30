@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -160,6 +161,18 @@ def initialize_cluster(cluster, password):
         Path(stream.name).unlink(missing_ok=True)
 
 
+def connect_admin(password):
+    import psycopg
+    for attempt in range(30):
+        try:
+            return psycopg.connect(host="127.0.0.1", port=PORT, user="store_admin",
+                                   dbname="postgres", password=password, autocommit=True, connect_timeout=3)
+        except psycopg.OperationalError:
+            if attempt == 29:
+                raise
+            time.sleep(1)
+
+
 def setup_cluster():
     cluster = DATA / "postgres"
     credentials = DATA / "cluster.json"
@@ -173,17 +186,7 @@ def setup_cluster():
         run(PG / "pg_ctl.exe", "register", "-N", DB_SERVICE, "-D", cluster,
             "-U", r"NT AUTHORITY\LocalService", "-S", "auto", "-o", f"-p {PORT} -h 127.0.0.1")
     control("Start", DB_SERVICE)
-    import psycopg
-    for attempt in range(30):
-        try:
-            connection = psycopg.connect(host="127.0.0.1", port=PORT, user="store_admin",
-                                         dbname="postgres", password=passwords["admin"], autocommit=True)
-            break
-        except psycopg.OperationalError:
-            if attempt == 29:
-                raise
-            time.sleep(1)
-    with connection as db:
+    with connect_admin(passwords["admin"]) as db:
         if not db.execute("SELECT 1 FROM pg_roles WHERE rolname='store_app'").fetchone():
             from psycopg import sql
             db.execute(sql.SQL("CREATE ROLE store_app LOGIN PASSWORD {}").format(sql.Literal(passwords["app"])))
@@ -240,6 +243,94 @@ def verified_start():
     raise RuntimeError("工作台启动检查失败")
 
 
+def database_command():
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                        rf"SYSTEM\CurrentControlSet\Services\{DB_SERVICE}") as key:
+        return winreg.QueryValueEx(key, "ImagePath")[0]
+
+
+def managed_release(path):
+    return (path.parent == ROOT / "releases" and re.fullmatch("[0-9a-f]{32}", path.name)
+            and path.resolve() == path and path.is_dir()
+            and all((path / name).is_file() for name in
+                    ("manage.py", "Workbench.exe", "Maintenance.exe", "python/python.exe", "pg/bin/pg_ctl.exe")))
+
+
+def prepare_retention():
+    # pg_ctl register stores an absolute path, often pointing at the first installation.
+    try:
+        name = (ROOT / "active").read_text(encoding="ascii").strip()
+        if not re.fullmatch("[0-9a-f]{32}", name):
+            return None
+        previous = ROOT / "releases" / name
+        if previous == RELEASE or not managed_release(previous) or not managed_release(RELEASE):
+            return None
+        command = database_command()
+        match = re.fullmatch(r'(?:"([^"]+)"|(\S+))(\s+runservice\s+.+)', command or "", re.I)
+        if not match:
+            return None
+        exe = Path(match[1] or match[2]).resolve(strict=True)
+        folder = exe.parent.parent.parent
+        if exe != folder / "pg/bin/pg_ctl.exe" or not managed_release(folder):
+            return None
+        if folder in (previous, RELEASE):
+            return previous
+        if (DATA / "postgres/PG_VERSION").read_text().strip() != "18":
+            return None
+    except (OSError, UnicodeError, RuntimeError):
+        return None
+
+    updated = f'"{PG / "pg_ctl.exe"}"{match[3]}'
+    control("Stop", DB_SERVICE)
+    try:
+        run(SC, "config", DB_SERVICE, "binPath=", updated)
+        control("Start", DB_SERVICE)
+        if database_command() != updated:
+            raise RuntimeError("数据库服务路径未更新")
+        with connect_admin(json.loads((DATA / "cluster.json").read_text())["admin"]) as db:
+            if Path(db.execute("SHOW data_directory").fetchone()[0]).resolve() != (DATA / "postgres").resolve():
+                raise RuntimeError("数据库目录不一致，已停止升级")
+    except Exception:
+        control("Stop", DB_SERVICE)
+        run(SC, "config", DB_SERVICE, "binPath=", command)
+        control("Start", DB_SERVICE)
+        raise
+    return previous
+
+
+def program_files_only(folder, manual):
+    for path in folder.iterdir():
+        if path.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            return False
+        if path.is_dir():
+            if not program_files_only(path, manual):
+                return False
+        elif path.suffix.lower() in {".zip", ".dump", ".original"} and path != manual:
+            return False
+    return True
+
+
+def cleanup_upgrade(previous, backup):
+    try:
+        if not backup.is_file():
+            return
+        for old in DATA.glob("upgrade-*.zip"):
+            if old != backup and re.fullmatch(r"upgrade-[0-9a-f]{32}\.zip", old.name):
+                old.unlink(missing_ok=True)
+        if previous is None:
+            print("无法核实旧版本或数据库服务路径，已保留旧程序。")
+            return
+        for path in (ROOT / "releases").iterdir():
+            if path in (previous, RELEASE) or not managed_release(path):
+                continue
+            if not program_files_only(path, path / "GB1S.zip"):
+                print("旧版本目录含备份或特殊文件，已跳过清理。")
+                continue
+            shutil.rmtree(path)
+    except (OSError, RuntimeError):
+        print("部分旧文件暂时无法清理，下次升级时重试。")
+
+
 def install():
     existing = CONFIG.exists()
     source = None
@@ -271,6 +362,7 @@ def install():
         try:
             upgrade_backup = DATA / ("upgrade-" + uuid4().hex + ".zip")
             create_backup(config, upgrade_backup)
+            previous = prepare_retention()
         except Exception:
             if had_web:
                 verified_start()
@@ -291,7 +383,6 @@ def install():
         "obj=", r"NT AUTHORITY\LocalService", "start=", "auto", "depend=", DB_SERVICE)
     verified_start()
     shutil.copyfile(RELEASE / "Maintenance.exe", ROOT / "Maintenance.exe")
-    (ROOT / "active").write_text(RELEASE.name, encoding="ascii")
     desktop = Path(os.environ["PUBLIC"]) / "Desktop/门店助手.url"
     desktop.write_text("[InternetShortcut]\nURL=" + URL + "/#home\n", encoding="ascii")
     with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, UNINSTALL) as key:
@@ -309,10 +400,11 @@ def install():
     powershell("if (-not ([Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]"
                "::AvailableRecognizerLanguages | Where-Object LanguageTag -like 'zh*')) "
                "{ Write-Output '本机缺少中文 OCR。可保存新原件，装好中文 OCR 后再识别。' }")
-    if existing and upgrade_backup.is_file():
-        for old in DATA.glob("upgrade-*.zip"):
-            if old != upgrade_backup and re.fullmatch(r"upgrade-[0-9a-f]{32}\.zip", old.name):
-                old.unlink(missing_ok=True)
+    pending_active = ROOT / "active.tmp"
+    pending_active.write_text(RELEASE.name, encoding="ascii")
+    pending_active.replace(ROOT / "active")
+    if existing:
+        cleanup_upgrade(previous, upgrade_backup)
     print("安装完成，可双击桌面的门店助手。")
 
 
