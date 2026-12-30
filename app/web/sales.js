@@ -196,8 +196,9 @@ async function salesPage(params){
     <section class="panel fields">
       <div class="section-head"><h2>商品清单</h2><a href="${legacy}">单品补录</a></div>
       ${select('要货客户','customer',customers,cid)}
-      <div class="sale-actions"><button type="button" data-add="stock">＋ 库存商品</button><button type="button" data-add="part">＋ 手动添加配件</button></div>
+      <div class="sale-actions"><button type="button" data-add="stock">${icon('box')}＋ 库存商品</button><button type="button" data-add="part">${icon('wrench')}＋ 手动添加配件</button></div>
       <datalist id="part-names">${parts.map(p=>`<option value="${esc(p.name)}">${feeMoney(p.price)} / ${esc(p.unit)}</option>`).join('')}</datalist>
+      <div class="sale-lines-empty">${icon('spot-box')}先添加商品，也可以只开配件。</div>
       <div id="sale-lines"></div>
       <p class="muted">临时配件不扣库存。选择历史配件可带入上次单价，修改只对本单生效。</p>
     </section>

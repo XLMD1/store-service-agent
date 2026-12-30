@@ -6,9 +6,10 @@ const repairRatingLabels={useful:'有用',not_applicable:'不适用',wrong_sourc
 async function repairAssistantPage(){
   if(!hasPermission('repair.answer'))throw new Error('当前账号暂无法使用维修辅助。');
   const route=location.hash;
-  const {models}=await api('/knowledge/search/models');
   const ticketId=new URLSearchParams(route.split('?')[1]).get('ticket');
-  const ticket=ticketId?(await api('/tickets')).items.find(t=>t.id===ticketId&&!t.voided):null;
+  const [{models},ticketData]=await Promise.all([api('/knowledge/search/models'),
+    ticketId?api('/tickets?ticket_id='+encodeURIComponent(ticketId)):null]);
+  const ticket=ticketData?.items.find(t=>t.id===ticketId&&!t.voided);
   if(route!==location.hash)return;
   shell('维修辅助','查故障含义，结合现场情况继续追问',`<div class="grid service-compare repair-layout">
     <section class="panel"><form id="repair-ask" class="fields">
@@ -20,7 +21,23 @@ async function repairAssistantPage(){
       <button type="submit" class="primary">${icon('search')}查维修依据</button>
       <p class="muted">请只填写设备现象和检查结果。<a href="#knowledge">${icon('book')}直接查说明书原页</a></p>
     </form></section>
-    <section class="panel" data-repair-result aria-live="polite"><p class="muted repair-empty">${icon('book')}填写故障现象后查看说明书依据。</p></section>
+    <section class="panel" data-repair-result aria-live="polite">
+      <p class="muted repair-empty">
+        <svg class="repair-manual" viewBox="0 0 212 136" fill="none" aria-hidden="true">
+          <ellipse cx="106" cy="116" rx="90" ry="7" fill="currentColor" opacity=".09"/>
+          <g stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+            <path d="M23 28h150v82H23z" fill="currentColor"/>
+            <path d="M98 27Q66 13 30 22v80q36-9 68 6 32-15 68-6V22q-36-9-68 5Z" fill="var(--surface)"/>
+            <path d="M98 28v79M44 72h37M44 83h25M114 41h34M114 52h22M114 63h26" opacity=".45"/>
+            <rect x="45" y="34" width="34" height="27" rx="4" fill="var(--primary-soft)"/>
+            <path d="M53 51h5l4-8 4 8h5M167 87l20 22" stroke-width="4"/>
+            <circle cx="148" cy="75" r="24" fill="var(--surface)" stroke-width="6"/>
+            <path d="M139 76h5l4-10 4 15 3-5h3" stroke-width="3"/>
+          </g>
+        </svg>
+        填写故障现象后查看说明书依据。
+      </p>
+    </section>
   </div>
   ${hasPermission('knowledge.publish')?`<details class="panel section-note" id="repair-feedback-review">
     <summary>查看评测反馈</summary>

@@ -384,3 +384,17 @@ def test_only_one_current_role_can_be_assigned(application, roles):
             **payload, 'username': 'invalid-user', 'password': 'Sample-Password-123',
         }).status_code == 422
         assert client.patch('/api/accounts/' + user['id'], headers=csrf(client), json=payload).status_code == 422
+
+
+def test_only_static_assets_can_be_revalidated(application):
+    with TestClient(application) as client:
+        login(client)
+        for path in ('/', '/api/auth/me', '/api/catalog/customers', '/web/index.html', '/web/missing.js'):
+            assert client.get(path).headers['cache-control'] == 'no-store'
+        for path in ('/web/app.js', '/web/app.css', '/web/assets/icons.svg'):
+            asset = client.get(path)
+            assert asset.status_code == 200 and asset.headers['cache-control'] == 'private, no-cache'
+            unchanged = client.get(path, headers={'If-None-Match': asset.headers['etag']})
+            assert unchanged.status_code == 304 and not unchanged.content
+            assert unchanged.headers['cache-control'] == 'private, no-cache'
+            assert client.get(path, headers={'If-None-Match': '"old"'}).status_code == 200

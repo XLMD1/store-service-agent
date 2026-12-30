@@ -53,9 +53,10 @@ function agentTaskRows(tasks,{empty='尚无库存任务。',canDelete=true}={}){
       <p>${kind}${esc(status)} · ${stamp(task.updated_at||task.created_at)}</p>
       ${task.items?.length?`<p>已完成 ${task.items.filter(item=>item.state==='completed').length} / ${task.items.length} 项</p>`:''}</div>
       <div class="actions"><a class="button" href="${href}">查看任务</a>${canDelete&&!service?agentDeleteButton(task):''}</div></article>`;
-  }).join('')||`<p class="muted">${esc(empty)}</p>`;
+  }).join('')||(empty?`<div class="empty-records">${icon('spot-tasks')}<span>${esc(empty)}</span></div>`:'');
 }
-function agentDateKey(value){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value));}
+const agentDayFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'});
+function agentDateKey(value){return agentDayFormat.format(new Date(value));}
 function agentMonthChange(month,offset){const [year,number]=month.split('-').map(Number);return new Date(Date.UTC(year,number-1+offset,1)).toISOString().slice(0,7);}
 function monthGrid(month,selected,counts,unit){
   const first=new Date(month+'-01T12:00:00Z'),padding=(first.getUTCDay()+6)%7;
@@ -113,7 +114,7 @@ function dailyOverview(owner){
       card('待老板核对',data.review+' <i>单</i>','已提交申报','clock','#work-fees?state=review')+
       card('本人待付',feeMoney(data.payable),'老板已确认','wallet','#work-fees?state=payable');
     panel.innerHTML='<h2>今日安排</h2>'+(jobs.map(j=>`<a class="daily-row" href="${j.ticket_id?ticketLink(j.ticket_id):feeDetailLink(j.id)}">${icon('tasks')}
-      <span>${esc(j.work.location)} · ${esc(j.work.description)}</span><b>${j.claim?.blocked||feeStatuses[j.state]}</b>${icon('chevron')}</a>`).join('')||`<div class="daily-empty">${icon('calendar')}今天暂无安排</div>`);
+      <span>${esc(j.work.location)} · ${esc(j.work.description)}</span><b>${j.claim?.blocked||feeStatuses[j.state]}</b>${icon('chevron')}</a>`).join('')||`<div class="daily-empty">${icon('spot-tasks')}今天暂无安排</div>`);
   }).catch(()=>{
     if(fees)fees.innerHTML='<a href="#work-fees">工费概况暂不可用，查看台账</a>';
     if(!owner){stats.textContent='暂时无法读取本人概况';panel.innerHTML='<a href="#work-fees">查看工作安排</a>';}
@@ -139,7 +140,7 @@ function dailyOverview(owner){
       const end=current.end;
       const start=new Date(Date.parse(end)-(days-1)*86400000).toISOString().slice(0,10);
       try{
-        const data=await api('/reports/business?period=custom&details=true&start='+start+'&end='+end);
+        const data=await api('/reports/business?period=custom&trend_only=true&start='+start+'&end='+end);
         if(seq!==request||!chart.isConnected)return;
         if(data.current.metrics.inbound==null){
           chart.innerHTML=`<div class="daily-empty">${icon('stock')}该时段暂无库存记录。</div>`;
@@ -225,8 +226,13 @@ async function activityPage(params,version,route){
   $('#center-create').onclick=()=>{location.hash='home?create=1';};
   const display=date=>{
     const items=rows.filter(row=>row.day===date);
+    const categories={ticket:'工单',stock:'库存',sale:'要货',bill:'客户账款',fee:'工费'};
+    const totals=new Map();
+    for(const item of items)totals.set(item.group,(totals.get(item.group)||0)+1);
+    const breakdown=totals.size>1?`<ul class="activity-totals" aria-label="当日业务分类">${[...totals].map(([group,n])=>
+      `<li data-category="${esc(group)}">${categories[group]||'其他'} <b>${n}</b></li>`).join('')}</ul>`:'';
     $('#activity-list').innerHTML=`<div class="section-head"><h2>${caption(date)} ${date.slice(5).replace('-',' 月 ')} 日</h2><span class="badge">${items.length} 笔</span></div>
-      ${items.map(row=>activityRow(row)).join('')||'<p class="activity-empty">当天暂无业务记录<br><small>点击日历中有笔数的日期查看</small></p>'}`;
+      ${breakdown}${items.map(row=>activityRow(row)).join('')||`<div class="empty-records">${icon('spot-tasks')}<strong>当天暂无业务记录</strong><small>点击日历中有笔数的日期查看</small></div>`}`;
     document.querySelectorAll('.activity-layout [data-agent-date],.activity-layout [data-day]').forEach(el=>
       el.setAttribute('aria-pressed',String((el.dataset.agentDate||el.dataset.day)===date)));
   };
@@ -276,7 +282,7 @@ async function taskCenterPage(){
   const tabs=(key,values,active)=>`<div class="workbench-modes" role="group" aria-label="${key==='kind'?'任务类型':'任务状态'}">
     ${Object.entries(values).map(([value,label])=>`<button data-filter="${key}" value="${value}" aria-pressed="${value===active}">${label}</button>`).join('')}</div>`;
   shell('业务中心','查看并继续处理本人创建的任务',`${centerTabs('tasks')}<section class="panel task-center">
-    ${tabs('kind',types,kind)}${tabs('status',statuses,status)}
+    <div class="task-filters">${tabs('kind',types,kind)}${tabs('status',statuses,status)}</div>
     ${failed?'<p class="state warning">部分任务读取失败，请重试。</p><button id="center-retry">重试</button>':''}
     ${pending?`<h2>全部月份 · 待处理 ${tasks.length} 项</h2>${agentTaskRows(tasks,{empty:failed?'':'暂无待处理任务。'})}`:
       `<div id="workbench-calendar">${agentCalendar(month,null,tasks)}</div>`}
@@ -306,7 +312,7 @@ async function agentHomePage(){
     stockAllowed?api('/agent/tasks?pending_only=true'):[],
     serviceAllowed?api(serviceTaskPath+'?pending_only=true'):{items:[]},
     stockAllowed?api('/drafts?manual_only=true'):[],
-    canViewTickets?api('/tickets'):null
+    canViewTickets?api('/tickets?summary=todo'):null
   ]);
   if(version!==agentPageVersion||route!==location.hash)return;
   const info=provider.status==='fulfilled'?provider.value:null;
@@ -315,7 +321,7 @@ async function agentHomePage(){
   const pending=pendingTasks(mergeWorkbenchTasks(stockPending,servicePending));
   const pendingFailed=[stockPending,servicePending].some(result=>result.status==='rejected');
   const ticketState=owner?'new':'scheduled';
-  const ticketCount=tickets.value?.items?.filter(t=>!t.voided&&t.state===ticketState).length;
+  const ticketCount=tickets.value?.count;
   const todo=(link,symbol,label,count)=>`<a class="daily-row" href="${link}">${icon(symbol)}${label}<b class="${count>0?'has-todo':''}">${count??'暂不可用'}</b>${icon('chevron')}</a>`;
   const shortcuts=[
     [hasPermission('work_fee.manage'),'sales','cart','客户要货'],
@@ -339,6 +345,7 @@ async function agentHomePage(){
     <section class="panel" id="daily-main"></section>
     <section class="panel" id="daily-next"><h2>待我处理</h2>
       ${owner?'<div id="daily-fees"></div><div id="stock-alert"></div>':''}
+      ${canViewTickets?todo('#tickets?status='+(owner?'result':'returned'),'clipboard',owner?'待确认完工':'待补充工单',tickets.value?.followup):''}
       ${canViewTickets?todo('#tickets?status='+ticketState,'clipboard',owner?'待安排工单':'待上门工单',ticketCount):''}
       ${stockAllowed?todo('#pending','compose','待处理草稿',drafts.value?.length):''}
       ${todo('#task-center?status=pending','tasks','待处理智能任务',pendingFailed?null:pending.length)}
@@ -375,7 +382,7 @@ async function agentHomePage(){
   const recent=$('#recent-activity');
   api('/activity?day='+today+'&recent=true').then(rows=>{
     if(!recent.isConnected)return;
-    recent.innerHTML=rows.map(row=>activityRow(row,true)).join('')||`<div class="daily-empty">${icon('calendar')}暂无业务记录</div>`;
+    recent.innerHTML=rows.map(row=>activityRow(row,true)).join('')||`<div class="daily-empty">${icon('spot-archive')}暂无业务记录</div>`;
     if(rows.length)$('#daily-recent .daily-head a').href='#task-center?day='+rows[0].day;
   }).catch(()=>{recent.innerHTML='<a href="#task-center">暂时无法读取，前往业务中心</a>';});
   if(owner)stockAlerts();
@@ -478,10 +485,10 @@ async function agentSettingsPage(){
   if(!state.user.permissions.includes('account.manage'))throw new Error('只有负责人可管理DeepSeek密钥。');
   const route=location.hash,info=await api('/agent/settings');if(route!==location.hash)return;
   const status=!info.readable?'本机配置无法读取，请重新保存':info.configured?'DeepSeek密钥已配置':'DeepSeek尚未配置';
-  shell('DeepSeek设置','由负责人管理本机服务使用的模型密钥',`<div class="grid agent-settings"><section class="panel"><h2>模型服务</h2><p class="state ${info.readable&&info.configured?'':'warning'}">${esc(status)}</p><dl class="service-facts"><div><dt>服务</dt><dd>DeepSeek</dd></div><div><dt>当前模型</dt><dd>${esc(info.model)}</dd></div><div><dt>配置来源</dt><dd>${info.source==='local'?'本机保存':info.source==='environment'?'服务环境配置':info.source==='disabled'?'已清除并停用':'需要重新保存'}</dd></div></dl><p class="muted">保存后立即用于后续任务，无需重启。配置状态不代表接口已连通；保存设置不会调用付费模型。</p></section><section class="panel"><h2>${info.configured?'更换密钥':'输入密钥'}</h2><form id="agent-settings-form" class="fields">${field('DeepSeek API密钥','api_key','','required minlength="8" maxlength="512" autocomplete="off" spellcheck="false"','password')}<p class="muted">保存在运行门店服务的本机。页面不回显已存密钥，不保存到浏览器；留空不会更换配置。</p>${check('我确认保存此密钥，供门店服务后续任务使用。')}<button class="primary" type="submit">保存密钥</button></form><details class="agent-clear-key"><summary>清除密钥并停用</summary><p class="muted">停用后保留库存任务，人工查询和表单仍可使用。重新保存密钥即可启用。</p><form id="agent-settings-clear" class="fields">${check('我确认清除当前服务的密钥配置并停用模型调用。')}<button type="submit">确认清除并停用</button></form></details></section></div>`,'',true);
+  shell('DeepSeek设置','由负责人管理本机服务使用的模型密钥',`<div class="grid agent-settings"><section class="panel"><h2>${icon('settings')}模型服务</h2><p class="state ${info.readable&&info.configured?'':'warning'}">${esc(status)}</p><dl class="service-facts"><div><dt>服务</dt><dd>DeepSeek</dd></div><div><dt>当前模型</dt><dd>${esc(info.model)}</dd></div><div><dt>配置来源</dt><dd>${info.source==='local'?'本机保存':info.source==='environment'?'服务环境配置':info.source==='disabled'?'已清除并停用':'需要重新保存'}</dd></div></dl><p class="muted">保存后立即用于后续任务，无需重启。配置状态不代表接口已连通；保存设置不会调用付费模型。</p></section><section class="panel"><h2>${icon('compose')}${info.configured?'更换密钥':'输入密钥'}</h2><form id="agent-settings-form" class="fields">${field('DeepSeek API密钥','api_key','','required minlength="8" maxlength="512" autocomplete="off" spellcheck="false"','password')}<p class="muted">保存在运行门店服务的本机。页面不回显已存密钥，不保存到浏览器；留空不会更换配置。</p>${check('我确认保存此密钥，供门店服务后续任务使用。')}<button class="primary" type="submit">保存密钥</button></form><details class="agent-clear-key"><summary>清除密钥并停用</summary><p class="muted">停用后保留库存任务，人工查询和表单仍可使用。重新保存密钥即可启用。</p><form id="agent-settings-clear" class="fields">${check('我确认清除当前服务的密钥配置并停用模型调用。')}<button type="submit">确认清除并停用</button></form></details></section></div>`,'',true);
   const form=$('#agent-settings-form');
-  form.onsubmit=async event=>{event.preventDefault();const key=form.elements.api_key.value.trim();if(!key)return;form.elements.api_key.value='';try{await FormState.freezeWhile(form,()=>api('/agent/settings','POST',{api_key:key,confirmed:true}));if(!form.isConnected)return;await agentSettingsPage();notify('密钥已保存，后续任务使用新配置。');}catch(error){notify(error.message+' 请重新输入密钥。');}};
-  const clear=$('#agent-settings-clear');clear.onsubmit=async event=>{event.preventDefault();try{await FormState.freezeWhile(clear,()=>api('/agent/settings','DELETE'));if(!clear.isConnected)return;await agentSettingsPage();notify('密钥配置已清除，模型调用已停用。');}catch(error){notify(error.message);}};
+  form.onsubmit=async event=>{event.preventDefault();const key=form.elements.api_key.value.trim();if(!key)return;form.elements.api_key.value='';try{await FormState.freezeWhile(form,()=>api('/agent/settings','POST',{api_key:key,confirmed:true}));if(!form.isConnected)return;await agentSettingsPage();notify('密钥已保存，后续任务使用新配置。',true);}catch(error){notify(error.message+' 请重新输入密钥。');}};
+  const clear=$('#agent-settings-clear');clear.onsubmit=async event=>{event.preventDefault();try{await FormState.freezeWhile(clear,()=>api('/agent/settings','DELETE'));if(!clear.isConnected)return;await agentSettingsPage();notify('密钥配置已清除，模型调用已停用。',true);}catch(error){notify(error.message);}};
 }
 function agentQueryResult(action,result){
   if(action==='query_inventory')return inventoryResults(result);

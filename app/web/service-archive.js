@@ -30,6 +30,11 @@ function customerViews(view){
     `<a href="#service-search${key==='all'?'':'?view='+key}" ${view===key?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`;
 }
 
+function customerAvatar(name){
+  const initial=Array.from(name||'')[0];
+  return `<span class="directory-avatar" aria-hidden="true" data-tint="${initial?initial.codePointAt(0)%3:0}">${initial?esc(initial.toUpperCase()):icon('people')}</span>`;
+}
+
 function orderLinks(key,id){
   const target=key+'='+encodeURIComponent(id);
   return `<a href="#tickets?new=1&kind=installation&${target}">开安装单</a>
@@ -226,14 +231,17 @@ async function customerOverview(id,contactId,link){
     </article>`).join('');
   shell('客户详情','客户资料、账单、要货记录与上门服务',`
     <section class="panel customer-profile"><div class="customer-head"><div class="profile-person">
-      <span class="directory-avatar" aria-hidden="true">${icon('people')}</span><div><h2>${esc(customer.display_name)}</h2>${customer.note?`<span class="directory-note">备注 · ${esc(customer.note)}</span>`:''}
-      <span class="directory-note">${esc(customer.phone||'电话未知')} · ${id?esc(customer.address||'登记地址未知'):'服务档案待关联'}</span></div></div>
+      ${customerAvatar(customer.display_name)}<div><h2>${esc(customer.display_name)}</h2>${customer.note?`<span class="directory-note">备注 · ${esc(customer.note)}</span>`:''}
+      <span class="directory-note">${icon('phone')}${esc(customer.phone||'电话未知')}</span>
+      <span class="directory-note">${icon('pin')}${id?esc(customer.address||'登记地址未知'):'服务档案待关联'}</span></div></div>
       ${customer.archived?`<div class="customer-tools"><span class="badge">已归档</span><button class="primary" id="restore-profile">恢复客户</button></div></div>
       <p class="muted">历史记录可查阅，恢复后可继续办理业务。</p>`:id?`
       <div class="customer-tools"><button id="edit-profile">编辑资料</button><button class="primary" id="add-address">＋ 新增服务地址</button></div></div>
-      <div class="query-links">${reservationLinks(customer.id,rows.length||holds.length?pendingStock:null,holds.some(o=>o.lines.some(l=>!l.model_id&&l.left)))}
-        ${hasPermission('inventory.outbound')? `<a href="#movement?kind=inventory_outbound&customer=${encodeURIComponent(customer.id)}">普通出库</a>`:''}
-        ${contacts.length?`<a href="#tickets?new=1&customer=${encodeURIComponent(customer.id)}">为其他地址开单</a>`:orderLinks('customer',customer.id)}</div>`:`
+      <div class="query-links">
+        <div role="group" aria-label="要货">${icon('cart')}${reservationLinks(customer.id,rows.length||holds.length?pendingStock:null,holds.some(o=>o.lines.some(l=>!l.model_id&&l.left)))}
+          ${hasPermission('inventory.outbound')? `<a href="#movement?kind=inventory_outbound&customer=${encodeURIComponent(customer.id)}">普通出库</a>`:''}</div>
+        <div role="group" aria-label="服务">${icon('clipboard')}${contacts.length?`<a href="#tickets?new=1&customer=${encodeURIComponent(customer.id)}">为其他地址开单</a>`:orderLinks('customer',customer.id)}</div>
+      </div>`:`
         <strong id="customer-unlinked">${esc(contacts[0].address||'地址未知')}</strong></div>
         <p>可直接查看工单或为此地址开单。办理留货、记账前，请先为本人建档或关联已有客户。</p>
         <details id="stock-link" ${link?'open':''}><summary>将此服务地址归到客户名下</summary></details>`}
@@ -314,7 +322,7 @@ async function customerDirectory(view,reuseQuery){
         const duplicate=phoneCounts.get(key+'|'+customerPhone(x.phone))>1?'同名同电话':nameCounts.get(key)>1?'同名':'';
         return `<tr role="row">
           <th scope="row" role="rowheader" class="archive-wide"><a class="directory-person" href="${target}" title="查看客户详情">
-            <span class="directory-avatar" aria-hidden="true">${esc(Array.from(name)[0].toUpperCase())}</span>
+            ${customerAvatar(x.display_name)}
             <span><strong>${esc(name)} ${icon('chevron')}</strong><small class="directory-note">${esc(x.phone||'电话未知')}</small>
               ${duplicate?`<small class="customer-duplicate">${duplicate} · ${esc((x.id||x.contact_id).slice(0,8))}</small>`:''}
               ${x.note?`<small class="directory-note">${esc(x.note)}</small>`:''}</span></a></th>
@@ -523,11 +531,11 @@ async function archiveHistoryPage(params){
   if(!id)throw new Error('请先查询并选择客户与服务地址。');
   const route=location.hash, offset=Math.max(0,Number.parseInt(params.get('offset'),10)||0);
   const record=params.get('record');
-  const data=await api('/service-records/contacts/'+encodeURIComponent(id)+'?offset='+offset+
-    (record?'&record_id='+encodeURIComponent(record):''));
-  if(route!==location.hash)return;
-  const tickets=hasPermission('work_fee.manage')&&typeof ticketLink==='function'?
-    (await api('/tickets')).items.filter(x=>x.contact_id===id&&!x.voided):[];
+  const [data,related]=await Promise.all([
+    api('/service-records/contacts/'+encodeURIComponent(id)+'?offset='+offset+(record?'&record_id='+encodeURIComponent(record):'')),
+    hasPermission('work_fee.manage')&&typeof ticketLink==='function'?api('/tickets?contact_id='+encodeURIComponent(id)):null
+  ]);
+  const tickets=related?.items.filter(x=>x.contact_id===id&&!x.voided)||[];
   if(route!==location.hash)return;
   const link=serviceHistoryLink(data.contact.id)+'&amp;offset=';
   const entries=data.items.map(row=>`<tr role="row">
@@ -692,7 +700,7 @@ function bindServiceRevisions(detail,row){
           updated.open=true;
           updated.querySelector('summary').focus();
         }
-        notify(isVoid?'档案已作废，历史保留。':'更正已保存。');
+        notify(isVoid?'档案已作废，历史保留。':'更正已保存。',true);
       }catch(error){
         if(!panel.isConnected)return;
         if(error.status===409){

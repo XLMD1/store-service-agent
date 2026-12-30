@@ -5,7 +5,8 @@ const feeKinds={installation:'安装',repair:'维修'};
 const feeEvents={request_deduction:'申报自扣',confirm_deduction:'确认自扣',reject_deduction:'退回自扣',report:'提交申报',approve:'确认应付',deducted:'登记已扣',paid:'登记已付',
   return:'退回补充',cancel:'作废申报',reopen:'撤销最近一笔',correct_amount:'更正应付金额',proxy:'老板代记',backfill:'补录旧单'};
 const feePath='/work-fees';
-const feeMoney=cents=>cents==null?'—':`¥${(cents/100).toFixed(2)}`;
+const feeDisplay=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const feeMoney=cents=>cents==null?'—':`¥${feeDisplay.format(cents/100)}`;
 const feeDetailLink=id=>'#work-fee?id='+encodeURIComponent(id);
 
 function feeCents(value){
@@ -133,7 +134,8 @@ function deductionPayload(form,total){
   if(!f.taken||f.self&&!f.self.checked)return null;
   const amount=feeCents(f.taken.value.trim());
   if(!amount||amount>total)throw new Error('扣取金额应大于零且不能超过工费。');
-  if(f.worked_on&&f.taken_day.value<f.worked_on.value)throw new Error('扣取日期不能早于工作日期。');
+  const workDate=f.worked_on||f.completed_on;
+  if(workDate&&f.taken_day.value<workDate.value)throw new Error('扣取日期不能早于工作日期。');
   const original=form.querySelector('[data-deduction]').dataset.originalCollection;
   return {amount_cents:amount,occurred_on:f.taken_day.value,...(original?{collection_id:original}:{})};
 }
@@ -152,9 +154,14 @@ function feeTableRow(item={}){
 
 function notebookFields(report,row){
   const day=billDay();
-  return `${field('工作日期','worked_on',report?.worked_on||day,'required max="'+day+'"','date')}
+  return `${field('工作日期','worked_on',report?.worked_on||row?.claim?.completed_on||day,'required max="'+day+'"','date')}
     ${field('干了什么活','result',report?.result||row?.feedback||'','required maxlength="2000" placeholder="例如 样例小区，给张师傅装了 2 台热水器"')}
-    <div class="fee-sheet">
+    ${feeItemSheet(report)}
+    ${row?check('已核对工费明细和合计。'):''}`;
+}
+
+function feeItemSheet(report){
+  return `<div class="fee-sheet">
       <table aria-label="工费明细">
         <thead><tr><th scope="col">收费项目</th><th scope="col">金额（元）</th><th aria-label="操作"></th></tr></thead>
         <tbody data-fee-items>${(report?.items||[{}]).map(feeTableRow).join('')}</tbody>
@@ -163,8 +170,7 @@ function notebookFields(report,row){
       </table>
     </div>
     ${report?.reported_deduction_cents?feeMoneyField('已自行扣过的金额（元，可选）','reported_deduction',
-      (report.reported_deduction_cents/100).toFixed(2)):deductionFields(report?.pending_deduction)}
-    ${row?check('已核对工费明细和合计。'):''}`;
+      (report.reported_deduction_cents/100).toFixed(2)):deductionFields(report?.pending_deduction)}`;
 }
 
 function backfillReportFields(){
@@ -183,7 +189,7 @@ function bindFeeItems(form){
     const remove=[...list.querySelectorAll('[data-remove-fee-item]')];
     remove.forEach(button=>{button.hidden=list.children.length===1;});
     add.disabled=list.children.length>=20;
-    form.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('input',{bubbles:true}));
   };
   list.onclick=event=>{
     if(!event.target.matches('[data-remove-fee-item]')||list.children.length<2)return;
@@ -216,7 +222,7 @@ function reportPayload(form,result=form.elements.result.value){
   }));
   if(items.some(item=>!item.name||item.amount_cents==null))throw new Error('请填写每行的项目和金额，或删除多余的行。');
   const pending=deductionPayload(form,items.reduce((sum,x)=>sum+x.amount_cents,0));
-  return {worked_on:form.elements.worked_on.value,result:result.trim(),items,
+  return {worked_on:(form.elements.worked_on||form.elements.completed_on).value,result:result.trim(),items,
     reported_deduction_cents:feeCents(form.elements.reported_deduction?.value.trim()||''),
     ...(pending?{pending_deduction:pending}:{})};
 }
@@ -241,8 +247,8 @@ function feeCard(row,manager,assigned,settled){
   return `<article class="fee-card${assigned?' fee-assigned':''}" data-state="${esc(row.state)}">
     <div class="fee-card-info">
       <div class="fee-card-title"><span>${payable?'待结算':feeStatuses[row.state]}</span><h3>${esc(feeTitle(row))}</h3></div>
-      <div class="fee-card-meta"><b>${esc(row.worker_name)}</b><span>${esc(row.worked_on||row.work.scheduled_on||'日期待登记')}</span>
-        ${row.work.kind!=='manual'&&row.work.location?`<span>${esc(row.work.location)}</span>`:''}</div>
+      <div class="fee-card-meta"><b>${icon('people')}${esc(row.worker_name)}</b><span>${icon('calendar')}${esc(row.worked_on||row.work.scheduled_on||'日期待登记')}</span>
+        ${row.work.kind!=='manual'&&row.work.location?`<span>${icon('pin')}${esc(row.work.location)}</span>`:''}</div>
       ${pending&&(review||payable)?`<p class="state warning">自扣 ${feeMoney(pending.amount_cents)} 待核对</p>`:''}
       ${settled?row.matched_payments.map(p=>`<small>${p.occurred_on} · ${feeStatuses[p.action]} ${feeMoney(p.amount_cents)}</small>`).join('<br>'):''}
     </div>
@@ -329,9 +335,9 @@ async function workFeesPage(){
   const route=location.hash;
   const manager=hasPermission('work_fee.manage'), worker=hasPermission('work_fee.report');
   if(!manager&&!worker)throw new Error('当前账号无权查看工费。');
-  const workers=manager?(await api(feePath+'/workers')).items:[];
-  if(route!==location.hash)return;
-  const historyWorkers=manager?(await api(feePath+'/workers?history=true')).items:[];
+  const [{items:workers},{items:historyWorkers}]=manager?await Promise.all([
+    api(feePath+'/workers'),api(feePath+'/workers?history=true')
+  ]):[{items:[]},{items:[]}];
   if(route!==location.hash)return;
   const entries=workers.map(item=>[item.id,item.name]);
   shell(manager?'工费账本':'我的工费',manager?'按师傅核对申报，确认自扣或登记付款。对账单只汇总已核定的工费。':'记下每天的工作，查看核对和付款进度。',`
@@ -419,7 +425,7 @@ async function workFeesPage(){
               bindDeduction(form);
               bindFeeWrite(form,feePath+'/'+encodeURIComponent(row.id)+'/report','PUT','operation_id',
                 ()=>({version:row.version,report:reportPayload(form)}),()=>{
-                  notify('工费已提交，等待老板核对。');
+                  notify('工费已提交，等待老板核对。',true);
                   if(results.querySelectorAll('article').length>1)article.remove();
                   else return load(criteria,Math.max(0,offset-50));
                 });
@@ -694,7 +700,7 @@ async function technicianAccountsPage(){
   const {items}=await api('/accounts/technicians');
   if(route!==location.hash)return;
   shell('师傅账号','账号启用后可登录，并出现在安排工作的师傅列表里',`<div class="grid opening-grid">
-    <section class="panel"><h2>创建维修师傅账号</h2>
+    <section class="panel"><h2>${icon('compose')}创建维修师傅账号</h2>
       <form id="technician-create" class="fields">
         ${field('登录账号','username','','required maxlength="64" pattern="[a-zA-Z0-9_.\\-]+" autocomplete="off" aria-describedby="technician-username-help"')}
         <p class="muted" id="technician-username-help">使用英文字母、数字、点、下划线或短横线。</p>
@@ -704,7 +710,7 @@ async function technicianAccountsPage(){
         <button type="submit" class="primary">创建师傅账号</button>
       </form>
     </section>
-    <section class="panel"><h2>现有师傅</h2>
+    <section class="panel"><h2>${icon('people')}现有师傅 <small class="badge">${items.length} 人</small></h2>
       ${items.map(item=>`<details><summary>${esc(item.username)} <span class="badge">${item.enabled?'已启用':'已停用'}</span></summary>
         <form class="fields" data-technician-id="${esc(item.id)}">
           ${check(item.enabled?'我确认停用此账号。师傅将退出当前会话。':'我确认启用此账号。')}
@@ -718,7 +724,7 @@ async function technicianAccountsPage(){
       if(route===location.hash&&form.isConnected){
         form.reset();
         await render();
-        if(route===location.hash)notify(success);
+        if(route===location.hash)notify(success,true);
       }
     }catch(error){
       if(route!==location.hash||!form.isConnected)return;

@@ -5,11 +5,12 @@ from sqlalchemy import select
 
 from app.auth.models import User, UserRole, new_id
 from app.auth.service import digest
+from app.service_records.completion import completion_date
 from app.service_records.models import ServiceRecord, Ticket
 from app.work_fees.models import FeeEvent, WorkerFee, WorkOrder
 
 
-def ticket_claims(db, record_id=None, worker_id=None):
+def ticket_claims(db, record_id=None, worker_id=None, *, with_completion=False):
     """Keep visit assignments intact. Only the last assignment accepts a new claim."""
     tickets = select(Ticket.record_id, Ticket.state, Ticket.events, ServiceRecord.voided).join(
         ServiceRecord, ServiceRecord.id == Ticket.record_id)
@@ -20,7 +21,10 @@ def ticket_claims(db, record_id=None, worker_id=None):
     if worker_id:
         fees = fees.where(WorkerFee.worker_id == worker_id)
     visits = {}
+    completed = {}
     for record, state, events, voided in db.execute(tickets):
+        if state == 'done' and not voided:
+            completed[record] = completion_date(events)[0]
         for index, event in enumerate(events):
             if event['action'] == 'scheduled':
                 visits[event['work_id']] = (index, event['day'], state == 'done' and not voided)
@@ -31,7 +35,7 @@ def ticket_claims(db, record_id=None, worker_id=None):
         index, day, ready = visits[work]
         groups.setdefault((record, worker), []).append((index, fid, state, day, ready))
     claims = {}
-    for group in groups.values():
+    for (record, _), group in groups.items():
         group.sort()
         reported = any(row[2] not in ('assigned', 'cancelled') for row in group)
         for _, fid, state, day, ready in group:
@@ -39,9 +43,11 @@ def ticket_claims(db, record_id=None, worker_id=None):
             if state == 'assigned':
                 if reported or fid != group[-1][1]:
                     blocked = '已合并到本单工费'
-                elif not ready:
+                elif not ready and not with_completion:
                     blocked = '待老板确认完工'
             claims[fid] = dict(blocked=blocked, days=[row[3] for row in group])
+            if state == 'assigned' and not blocked and completed.get(record):
+                claims[fid]['completed_on'] = completed[record].isoformat()
     return claims
 
 

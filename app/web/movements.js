@@ -44,11 +44,14 @@ async function movementPage(params){
   const pickupSearch=pickup&&params.get('from')==='outbound';
   const reservationList=pickupSearch?movementLink('reservation_pickup'):'#reservations';
   const noteOptional=['inventory_outbound','reservation_create'].includes(kind);
-  await loadCatalog();const value=current?.parameters||{},isSelected=['reservation_cancel','reservation_pickup'].includes(kind);
-  let selected=null,customers=[];
-  if(id){const rows=await api('/inventory/reservations?active_only=false&q='+encodeURIComponent(id));selected=rows.find(row=>row.id===id);if(!selected)throw new Error('未找到指定预留，请返回列表人工选择。');}
+  const value=current?.parameters||{},isSelected=['reservation_cancel','reservation_pickup'].includes(kind);
   const outboundCustomer=kind==='inventory_outbound'&&!isMockMode()&&hasPermission('reservation.confirm');
-  if(kind==='reservation_create'||outboundCustomer)customers=await api('/catalog/customers');
+  const [rows,customers]=await Promise.all([
+    id?api('/inventory/reservations?active_only=false&q='+encodeURIComponent(id)):[],
+    kind==='reservation_create'||outboundCustomer?api('/catalog/customers'):[],loadCatalog()
+  ]);
+  const selected=id?rows.find(row=>row.id===id):null;
+  if(id&&!selected)throw new Error('未找到指定预留，请返回列表人工选择。');
   if(route!==location.hash)return;
   const objectFields=isSelected?`<a href="${reservationList}">查看预留列表</a><div class="state">${selected?`${esc(selected.warehouse.name)} · ${esc(selected.model.name)}`:'尚未选择具体预留'}</div>${selected?reservationDetails(selected):''}`:`<div class="grid two">${select('库房','warehouse_id',state.warehouses,value.warehouse_id,true)}${select('型号','model_id',state.models,value.model_id,true)}</div>`;
   const customerOptions=customers.map(row=>({id:row.id,name:[row.display_name,row.phone,row.address,row.note,'编号 '+row.id].filter(Boolean).join(' · ')}));
@@ -60,9 +63,14 @@ async function movementPage(params){
   const modes=outbound?outboundModes(kind):'';
   shell(type.name,type.hint,`${modes}${!current&&!params.has('single')&&!isMockMode()&&hasPermission('work_fee.manage')&&kind==='inventory_outbound'?`<div class="sale-launch"><b>客户要货</b><span>多型号 · 配件 · 统一计价</span><a class="button primary" href="#sales?kind=${kind}">＋ 新建要货单</a></div>`:''}<div class="grid opening-grid${outbound?' outbound-layout':''}"><section class="panel"><p class="step">01 / 核对资料</p><h2>本次${type.name}</h2><form id="movement-form" class="fields">${objectFields}${customerFields}${field('本次数量','quantity',value.quantity??'','min="1" step="1"','number')}${movementTimeFields({inventory_outbound:'出库日期',reservation_create:'留货日期',reservation_pickup:'提货日期',reservation_cancel:'取消留货日期'}[kind],current)}${field(noteOptional?'办理依据与备注（可选）':'办理依据与备注','basis_note',value.basis_note||'','maxlength="1000"')}<button class="primary">保存草稿并预览</button></form></section><aside class="panel"><p class="step">02 / 人工确认</p><h2>数量影响</h2><div id="movement-preview"><div class="state">先保存草稿，${isMockMode()?'由前端模拟':'由后端计算'}影响。未确认不会改变库存或预留。</div></div></aside></div>`,'',true);
   const form=$('#movement-form'),panel=$('#movement-preview');let dirty=false;
+  bindStockSummary(form,panel);
   const originalAt=bindMovementTime(form,value.occurred?.at);
 
-  function markDirty(){dirty=true;panel.innerHTML='<div class="state warning">资料已修改，请重新保存并预览。</div>';}
+  function markDirty(){
+    dirty=true;
+    panel.innerHTML=current?'<div class="state warning">资料已修改，请重新保存并预览。</div>':
+      '<div class="state">保存草稿后可查看数量变化，确认后才会更新库存或留货。</div>';
+  }
   form.addEventListener('input',markDirty);form.addEventListener('change',markDirty);
   async function show(){
     if(!current)return;
@@ -232,6 +240,7 @@ function reservationHeader(customer,contact,status,pending,date,id,count){
 }
 
 function reservationProducts(lines,priced){
+  const pending=lines.some(line=>line.left);
   return `<div class="sale-products">
     <div class="sale-product sale-head"><span>商品 / 库房</span><span>${priced?'单价 × 数量':'原留货'}</span><span>${priced?'原价小计':'已取消'}</span><span>已提</span><span>待提</span></div>
     ${lines.map(l=>{
@@ -242,7 +251,9 @@ function reservationProducts(lines,priced){
           <b class="sale-subtotal"><span>原价小计 </span>${feeMoney(l.gross)}</b>`:
           `<div class="sale-unit"><span>原留货 </span>${l.qty} ${unit}</div>
           <div class="sale-subtotal"><span>已取消 </span>${l.cancelled} ${unit}</div>`}
-        <div class="sale-picked"><span>已提 </span>${priced?l.picked/1000:l.picked} ${unit}${priced&&l.qty>l.left+l.picked?`<small>已取消 ${(l.qty-l.left-l.picked)/1000} ${unit}</small>`:''}</div>
+        <div class="sale-picked"><span>已提 </span>${priced?l.picked/1000:l.picked} ${unit}
+          ${pending&&(l.picked||l.left)?`<progress aria-hidden="true" value="${l.picked}" max="${l.qty}" title="已提 ${priced?l.picked/1000:l.picked} / 原留货 ${priced?l.qty/1000:l.qty} ${unit}"></progress>`:''}
+          ${priced&&l.qty>l.left+l.picked?`<small>已取消 ${(l.qty-l.left-l.picked)/1000} ${unit}</small>`:''}</div>
         <div class="sale-left"><b class="${l.left?'waiting':''}"><span>待提 </span>${priced?l.left/1000:l.left} ${unit}</b></div>
       </div>`;
     }).join('')}
@@ -389,11 +400,10 @@ async function reservationsPage(params=new URLSearchParams(),pickup=false){
 async function customerPage(){
   const rows=await api('/catalog/customers');
   shell('客户资料','只登记已知资料，选择明确客户；不自动合并同号或同名对象',`<section class="panel"><h2>登记要货客户</h2><form id="customer-form" class="fields">${field('客户称呼','display_name','','required maxlength="100"')}${field('已知联系方式（未知留空）','phone','','maxlength="64"')}${field('已知地址（未知留空）','address','','maxlength="500"')}${check('我已核对，确认登记此客户资料。')}<button class="primary">确认登记客户</button></form></section><section class="panel"><h2>已有客户</h2>${rows.map(row=>`<article class="row"><div><h3>${esc(row.display_name)}</h3><p>${esc(row.phone||'联系方式未知')} · ${esc(row.address||'地址未知')}</p><p class="receipt-id">${esc(row.id)}</p></div><a class="button" href="${movementLink('reservation_create')}&customer=${encodeURIComponent(row.id)}">办理留货</a></article>`).join('')||'<p class="muted">尚未登记客户资料。</p>'}</section>`,'',true);
-  $('#customer-form').onsubmit=async event=>{event.preventDefault();const form=event.target,values=Object.fromEntries(new FormData(form));values.confirmed=true;values.phone=values.phone||null;values.address=values.address||null;try{await FormState.freezeWhile(form,()=>api('/catalog/customers','POST',values));if(typeof window!=='undefined')window.StoreLAN?.onSaved(form);await render();notify('客户资料已登记，请人工选定后办理留货。');}catch(error){notify(error.message);}};
+  $('#customer-form').onsubmit=async event=>{event.preventDefault();const form=event.target,values=Object.fromEntries(new FormData(form));values.confirmed=true;values.phone=values.phone||null;values.address=values.address||null;try{await FormState.freezeWhile(form,()=>api('/catalog/customers','POST',values));if(typeof window!=='undefined')window.StoreLAN?.onSaved(form);await render();notify('客户资料已登记，请人工选定后办理留货。',true);}catch(error){notify(error.message);}};
 }
 async function ledgerPage(params){
-  await loadCatalog();
-  const customers=hasPermission('reservation.confirm')?await api('/catalog/customers'):[];
+  const [customers]=await Promise.all([hasPermission('reservation.confirm')?api('/catalog/customers'):[],loadCatalog()]);
   const names={opening:'登记初始库存',inbound:'入库',outbound:'普通出库',reserve:'留货',cancel:'取消留货',pickup:'预留提货',adjustment:'盘点调整',correction:'原单更正'};
   const reservation=params.get('reservation'),documentId=params.get('document');
   shell('库存流水','按登记先后追溯每笔变动，余额为登记后数量',`${stockTabs('ledger')}

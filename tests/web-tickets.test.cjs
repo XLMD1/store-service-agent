@@ -15,14 +15,14 @@ test('工单看板按北京时间筛选上门结果及回访，日历图例可�
     {...item,id:'a',due:'2026-12-11'},
     {...item,id:'b',state:'scheduled',due:'2026-12-12',visits:1,workers:['甲','乙'],calendar_visits:[{day:'2026-12-12',state:'scheduled',workers:['甲','乙']}]},
     {...item,id:'c',state:'parts',visits:2},
-    {...item,id:'d',state:'done',callback:'2026-12-12',calendar_visits:[{day:'2026-12-09',state:'done',workers:['甲'],note:'安装完成'}]},
-    {...item,id:'e',state:'done',callback:'2026-12-13'},
+    {...item,id:'d',state:'done',completed_on:'2026-12-11',callback:'2026-12-12',calendar_visits:[{day:'2026-12-09',state:'done',workers:['甲'],note:'安装完成'}]},
+    {...item,id:'e',state:'done',completed_on:'2026-12-12',callback:'2026-12-13'},
     {...item,id:'f',voided:true,due:'2026-12-10'}
   ]};
   vm.runInContext(`
     const $=s=>document.querySelector(s),esc=s=>String(s??''),hasPermission=()=>true;
     const shell=(title,subtitle,body)=>$('main').innerHTML=body;
-    const field=(_,name)=>'<input name="'+name+'">';
+    const field=(_,name)=>'<input name="'+name+'">',icon=()=>'';
     const api=()=>window.data;
     const serviceHistoryLink=id=>'#service-detail?contact='+id;
   `+fs.readFileSync(require.resolve('../app/web/tickets.js'),'utf8'),dom.getInternalVMContext());
@@ -34,7 +34,7 @@ test('工单看板按北京时间筛选上门结果及回访，日历图例可�
       button.click();
       assert.deepEqual([...doc.querySelectorAll('.ticket-line')].map(a=>a.hash),[...ids].map(id=>'#tickets?id='+id));
     }
-    assert.equal(doc.querySelectorAll('.ticket-counts button').length,5);
+    assert.equal(doc.querySelectorAll('.ticket-counts button').length,7);
     const more=doc.querySelector('#ticket-more');
     for(const [key,id] of Object.entries({parts:'c',overdue:'a',calls:'d'})){
       more.value=key;
@@ -84,8 +84,22 @@ test('工单看板按北京时间筛选上门结果及回访，日历图例可�
     assert.match(doc.querySelector('#ticket-rows').textContent,/不能晚于/);
     end.value=start.value;
     const basis=doc.querySelector('#ticket-basis');
+    assert.equal(basis.selectedOptions[0].textContent,'建单日 / 归档日');
     basis.value='visit';
     basis.onchange();
     assert.equal(doc.querySelector('.ticket-line').hash,'#tickets?id=d');
+    assert.match(doc.querySelector('.ticket-summary').textContent,/按建单日或归档日从新到旧/);
+    basis.value='completed';
+    start.value='2026-12-11';end.value='2026-12-12';basis.onchange();
+    const dates=()=>[...doc.querySelectorAll('.ticket-line time')].map(t=>t.textContent);
+    assert.deepEqual(dates(),['2026-12-12','2026-12-11']);
+    assert.match(doc.querySelector('.ticket-summary').textContent,/按完工日/);
+    start.value=end.value;start.onchange();
+    assert.equal(doc.querySelector('.ticket-line').hash,'#tickets?id=e');
+    end.value=start.value='';end.onchange();
+    assert.deepEqual(dates(),['2026-12-12','2026-12-11']);
+    doc.querySelector('#reset-ticket').click();
+    assert.equal(basis.value,'created');
+    assert.equal(dates().length,6);
   }finally{w.close();}
 });

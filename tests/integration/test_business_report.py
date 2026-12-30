@@ -28,6 +28,7 @@ def test_owner_only_and_periods(application, opening):
         technician(owner, worker, 'demo-worker')
         assert worker.get(URL).status_code == 403
         assert worker.get(URL, params={'details': True}).status_code == 403
+        assert worker.get(URL, params={'trend_only': True}).status_code == 403
     for params in [{'period': 'custom'}, {'start': '2026-10-01'},
                    {'period': 'custom', 'start': '2026-10-02', 'end': '2026-10-01'},
                    {'period': 'custom', 'start': '2099-01-01', 'end': '2099-01-01'}]:
@@ -83,6 +84,12 @@ def test_corrected_flow_and_current_balance(opened):
     assert report['snapshot']['inventory'] == {'on_hand': 11, 'reserved': 2, 'available': 9}
     assert report['previous']['coverage'] == 'partial'
     assert report['changes']['inbound'] is None
+    current = report['current']
+    trend_data = client.get(URL, params={'period':'custom', 'start':current['start'], 'end':current['end'],
+                                        'trend_only':True}).json()
+    assert trend_data['details'] == {key:report['details'][key] for key in ('stock','trend')}
+    assert all(value == current['metrics'][key] for key,value in trend_data['current']['metrics'].items())
+    assert trend_data['current']['coverage'] == current['coverage']
     rows = report['details']['stock']
     assert sorted((r['kind'], r['quantity']) for r in rows) == [('inbound', 4), ('outbound', 2), ('pickup', 1)]
     assert report['details']['models'][0]['quantity'] == 3

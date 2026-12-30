@@ -54,7 +54,7 @@ function sourceList(result,offset,canWrite,shared,view){
       ${canWrite&&!shared&&row.can_delete?`<button type="button" data-remove-source="${esc(row.id)}">删除</button>`:''}</div>
     </article>`;
   }).join('');
-  return `${rows||'<p class="state">暂无符合条件的资料。</p>'}
+  return `${rows||`<div class="empty-records">${icon('spot-archive')}暂无符合条件的资料。</div>`}
       <div class="actions">${offset>0?`<a class="button" href="${page+Math.max(0,offset-50)}">上一页</a>`:''}
       ${result.next_offset!=null?`<a class="button" href="${page+esc(result.next_offset)}">下一页</a>`:''}</div>`;
 }
