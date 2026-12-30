@@ -256,7 +256,16 @@ def test_service_collection(stock,application):
         assert other.get(url).json()==[]
         assert o.get(ledger).json()['due']==0
         key=cash['operation_id']
-        assert send(o,ledger,**entry('handover',9000,key)).status_code==200
+        handover=entry('handover',9000,key)
+        assert send(o,ledger,**handover).status_code==200
+        assert send(o,ledger,**handover).status_code==200
+        statement=o.get(ledger).json()
+        assert statement['due']==0 and statement['available']==0
+        assert sum(row['amount'] for row in statement['rows']
+                   if row['valid'] and row['kind'] in ('receipt','collection'))==10000
+        assert sum(row['amount'] for row in statement['rows']
+                   if row['valid'] and row['kind']=='handover' and row['source']==key)==9000
+        assert next(row for row in statement['rows'] if row['id']==key)['held']==1000
         assert send(o,ledger,**entry('handover',1001,key)).status_code==422
         f=post(w,'/reports',request_id=str(uuid4()),work=WORK,report=REPORT,repeat_reason='样例').json()
         fee=decide(o,f,'approve',amount_cents=6000).json()

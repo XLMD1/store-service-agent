@@ -185,33 +185,36 @@ function bindFeeItems(form){
   const list=form.querySelector('[data-fee-items]');
   if(!list)return;
   const add=form.querySelector('[data-add-fee-item]');
-  const refresh=()=>{
+  const refresh=(edited=false)=>{
     const remove=[...list.querySelectorAll('[data-remove-fee-item]')];
     remove.forEach(button=>{button.hidden=list.children.length===1;});
     add.disabled=list.children.length>=20;
-    form.dispatchEvent(new Event('input',{bubbles:true}));
+    if(edited)form.dispatchEvent(new Event('input',{bubbles:true}));
   };
   list.onclick=event=>{
     if(!event.target.matches('[data-remove-fee-item]')||list.children.length<2)return;
     event.target.closest('[data-fee-item]').remove();
-    refresh();
+    refresh(true);
     add.focus();
   };
 
   const total=form.querySelector('[data-fee-total]');
-  if(total)form.addEventListener('input',()=>{
+  const updateTotal=()=>{
+    if(!total)return;
     try{
       const amounts=[...list.querySelectorAll('[name=item_amount]')].map(input=>feeCents(input.value.trim()));
       total.textContent=amounts.includes(null)?'待填写':feeMoney(amounts.reduce((a,b)=>a+b,0));
     }catch{total.textContent='金额有误';}
-  });
+  };
+  form.addEventListener('input',updateTotal);
   add.onclick=()=>{
     if(list.children.length>=20)return;
     list.insertAdjacentHTML('beforeend',total?feeTableRow():feeItemFields());
-    refresh();
+    refresh(true);
     list.lastElementChild.querySelector('[name=item_name]').focus();
   };
   refresh();
+  updateTotal();
 }
 
 function reportPayload(form,result=form.elements.result.value){

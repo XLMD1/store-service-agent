@@ -45,22 +45,64 @@ test('工费表保留旧数量，增删自填项目后重新合计，空金额�
   context.Event=window.Event;
   const form=window.document.querySelector('form');
   form.querySelector('tbody').innerHTML=context.feeTableRow(report.items[0]);
+  // The page uses bubbling input events to mark editable forms as unsaved.
+  let edits=0;
+  window.document.body.addEventListener('input',()=>{edits++;});
   context.bindFeeItems(form);
   const total=form.querySelector('output');
   assert.equal(total.textContent,'¥600.00');
+  assert.equal(edits,0);
   form.querySelector('[data-add-fee-item]').click();
+  assert.equal(edits,1);
   assert.equal(total.textContent,'待填写');
   assert.throws(()=>context.reportPayload(form,'样例'),/项目和金额/);
   form.elements.item_name[1].value='自填项目';
   form.elements.item_amount[1].value='10.25';
   form.elements.item_amount[1].dispatchEvent(new window.Event('input',{bubbles:true}));
   assert.equal(total.textContent,'¥610.25');
+  assert.equal(edits,2);
   const payload=context.reportPayload(form,'样例');
   assert.equal(payload.items[0].quantity,2);
   assert.equal(payload.items[1].name,'自填项目');
   form.querySelectorAll('[data-remove-fee-item]')[1].click();
   assert.equal(total.textContent,'¥600.00');
+  assert.equal(edits,3);
   window.close();
+});
+
+test('打开我的工费可以直接返回，编辑无工单记工后才提示',async()=>{
+  const {JSDOM}=require('jsdom');
+  const {window:w}=new JSDOM('<div id="app"></div>',{
+    url:'http://localhost/#work-fees?state=assigned',runScripts:'outside-only'
+  });
+  try{
+    w.module={exports:{}};
+    w.scrollTo=()=>{};
+    w.matchMedia=()=>({matches:false});
+    let prompts=0;
+    w.confirm=()=>{prompts++;return false;};
+    const scripts=['movements','form-state','billing','work-fees','app'].map(name=>
+      fs.readFileSync(require.resolve('../app/web/'+name+'.js'),'utf8')).join('\n');
+    await w.eval(scripts+`
+      state.user={username:'样例师傅',roles:['technician'],permissions:['work_fee.report']};
+      api=async path=>path==='/version'?{version:'test'}:{items:[]};
+      render=()=>{};
+      document.addEventListener('click',followLink,true);
+      workFeesPage();
+    `);
+    const back=w.document.querySelector('.page-back');
+    const form=w.document.querySelector('#fee-new-report');
+    assert.ok(form);
+    const original=w.location.hash;
+    back.click();
+    assert.equal(prompts,0);
+    assert.equal(w.location.hash,'#home');
+    w.history.replaceState(null,'',original);
+    form.querySelector('[data-add-fee-item]').click();
+    back.click();
+    assert.equal(prompts,1);
+    assert.equal(w.location.hash,original);
+  }finally{w.close();}
 });
 
 test('部分自扣后默认登记余款，补记自扣时清空金额和确认，未核对的申请优先',()=>{
